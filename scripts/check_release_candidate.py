@@ -60,7 +60,8 @@ def find_proposal(pull_requests, repository, candidate, version):
 
 
 def check_proposal_base(pr_head, proposal_parents, candidate_base):
-    if [parent["sha"] for parent in proposal_parents] != [candidate_base]:
+    # A refreshed proposal can retain the earlier proposal as a second parent.
+    if len(proposal_parents) not in (1, 2) or proposal_parents[0]["sha"] != candidate_base:
         raise ValueError(f"Release proposal {pr_head} was not prepared from {candidate_base}")
 
 
@@ -81,7 +82,10 @@ def main():
     proposal = github_api(f"{repo_path}/git/commits/{pr_head}")
     target = github_api(f"{repo_path}/git/commits/{candidate}")
     candidate_base = target["parents"][0]["sha"]
-    check_proposal_base(pr_head, proposal["parents"], candidate_base)
+    proposal_parents = proposal["parents"]
+    check_proposal_base(pr_head, proposal_parents, candidate_base)
+    if len(proposal_parents) == 2 and proposal["tree"]["sha"] != target["tree"]["sha"]:
+        raise ValueError(f"Release candidate {candidate} does not match the reviewed proposal tree")
     if package_version(repo_path, candidate_base) == version:
         raise ValueError(f"Release proposal {pr_head} did not introduce v{version}")
 

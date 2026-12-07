@@ -51,6 +51,48 @@ class ReleaseCandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "was not prepared from"):
             check_proposal_base("proposal", [{"sha": "reviewed-base"}], "later-feature")
 
+    def test_refresh_cannot_use_the_second_parent_as_its_base(self):
+        parents = [{"sha": "wrong-base"}, {"sha": "reviewed-base"}]
+        with self.assertRaisesRegex(ValueError, "was not prepared from"):
+            check_proposal_base("proposal", parents, "reviewed-base")
+
+    def test_refresh_cannot_have_extra_parents(self):
+        parents = [
+            {"sha": "reviewed-base"},
+            {"sha": "earlier-proposal"},
+            {"sha": "unrelated"},
+        ]
+        with self.assertRaisesRegex(ValueError, "was not prepared from"):
+            check_proposal_base("proposal", parents, "reviewed-base")
+
+    def test_refreshed_reviewed_proposal_can_be_tagged(self):
+        self.check_refreshed_proposal("reviewed-tree")
+
+    def test_refreshed_proposal_cannot_tag_a_different_tree(self):
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.check_refreshed_proposal("different-tree")
+
+    def check_refreshed_proposal(self, candidate_tree):
+        proposal = copy.deepcopy(self.proposal)
+        proposal["merge_commit_sha"] = self.candidate
+        proposal_commit = {
+            "parents": [{"sha": "reviewed-base"}, {"sha": "earlier-proposal"}],
+            "tree": {"sha": "reviewed-tree"},
+        }
+        candidate_commit = {
+            "parents": [{"sha": "reviewed-base"}, {"sha": "proposal"}],
+            "tree": {"sha": candidate_tree},
+        }
+        with (
+            mock.patch("check_release_candidate.package_version", side_effect=["1.2.4", "1.2.3"]),
+            mock.patch(
+                "check_release_candidate.github_api",
+                side_effect=[[], proposal_commit, candidate_commit],
+            ),
+            mock.patch("check_release_candidate.associated_pull_requests", return_value=[proposal]),
+        ):
+            main()
+
     def test_release_like_title_cannot_authorize_carried_forward_version(self):
         proposal = copy.deepcopy(self.proposal)
         proposal["merge_commit_sha"] = self.candidate
