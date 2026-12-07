@@ -1,6 +1,6 @@
 [package]
 name = "ollama_rust_sdk"
-version = "0.2.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.97.1"
 description = "Async Rust client and CLI for supported Ollama API endpoints"
@@ -28,7 +28,7 @@ tokio-stream = "0.1.19"
 
 # Serialization
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 # Error handling
 thiserror = "2.0.21"
@@ -40,15 +40,15 @@ url = "2.5.9"
 futures-util = "0.3.34"
 
 # CLI support
-clap = { version = "4.6.9", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 env_logger = "0.11.12"
 log = "0.4.35"
 
 # UTC timestamps shared by the API models and examples.
-jiff = { version = "1.0.2", features = ["serde"] }
+jiff = { version = "1.1.0", features = ["serde"] }
 
 # Optional: TLS support
-rustls = { version = "0.23.46", optional = true }
+rustls = { version = "0.23.48", optional = true }
 
 # Optional: Tracing support
 tracing = { version = "0.1.44", optional = true }
@@ -58,7 +58,7 @@ tokio-test = "0.4.6"
 wiremock = "0.6.5"
 tempfile = "3.27.0"
 mockall = "0.15.0"
-rstest = "0.29.0"
+rstest = "0.29.1"
 assert-json-diff = "2.0.2"
 pretty_assertions = "1.4.1"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }

@@ -3,7 +3,7 @@
 
 CARGO ?= cargo
 RUST_MSRV ?= 1.97.1
-RUST_TOOLCHAIN ?= 1.100.0
+RUST_TOOLCHAIN ?= 1.100.1
 BINARY_NAME ?= ollama-cli
 BINARY_PACKAGE ?=
 SBOM_MANIFEST_PATH ?= Cargo.toml
@@ -107,9 +107,9 @@ hooks-install: ## Install repository-owned hooks safely in any worktree
 dev-setup: hooks-install ## Install the pinned development tools used by CI
 	@rustup component add --toolchain $(RUST_TOOLCHAIN) rustfmt clippy llvm-tools-preview
 	@cargo install cargo-audit --locked --version 0.23.0
-	@cargo install cargo-deny --locked --version 0.20.2
-	@cargo install cargo-hack --locked --version 0.6.46
-	@cargo install cargo-llvm-cov --locked --version 0.9.1
+	@cargo install cargo-deny --locked --version 0.22.3
+	@cargo install cargo-hack --locked --version 0.6.47
+	@cargo install cargo-llvm-cov --locked --version 0.9.4
 
 setup-dev: dev-setup ## (Deprecated) Use `make dev-setup` instead
 	@echo "$(YELLOW)Warning: 'setup-dev' is deprecated; use 'make dev-setup'.$(NC)"
@@ -218,7 +218,7 @@ deny: ## Check the all-feature dependency graph and policy
 
 deny-docker: docker-build ## Run dependency validation in Docker
 	@echo "$(CYAN)Running dependency validation in Docker...$(NC)"
-	@docker run --rm -v "$(PWD):/workspace" $(DOCKER_FULL_NAME) sh -c "cargo install cargo-deny --locked --version 0.20.2 && cargo deny --all-features check"
+	@docker run --rm -v "$(PWD):/workspace" $(DOCKER_FULL_NAME) sh -c "cargo install cargo-deny --locked --version 0.22.3 && cargo deny --all-features check"
 
 # =============================================================================
 # Testing Commands

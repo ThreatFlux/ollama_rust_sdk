@@ -9,7 +9,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_VERSION: 1.100.0
+  RUST_VERSION: 1.100.1
 
 jobs:
   update-dependencies:
@@ -31,7 +31,7 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
 
       - name: Install cargo-outdated
-        run: cargo install cargo-outdated --locked --version 0.19.0
+        run: cargo install cargo-outdated --locked --version 0.20.0
 
       - name: Update dependencies
         run: |
@@ -138,7 +138,7 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
 
       - name: Install cargo-outdated
-        run: cargo install cargo-outdated --locked --version 0.19.0
+        run: cargo install cargo-outdated --locked --version 0.20.0
 
       - name: Check outdated dependencies
         run: |
