@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+### Changed
+
+- Updated direct dependencies to their latest stable releases (tokio 1.55.0, serde 1.0.230,
+  thiserror 2.0.24, uuid 1.30.0, rustls 0.23.49, tracing 0.1.45, jiff 1.1.1, env_logger 0.11.13)
+  and refreshed the lockfile within the 1.97.1 MSRV. No public API changes since 0.2.0.
+
+### Notes
+
+- 0.2.1 was never tagged or published: its release PR was merged after main had moved on, so the
+  release check refused it. This release includes the dependency refreshes that 0.2.1 carried.
+
+## [0.2.0] - 2026-11-18
+
 ### Changed
 
 - Replace chrono with maintained Jiff 1.0.1 for model modification, model expiry,
@@ -123,7 +138,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Code coverage with cargo-llvm-cov
 - Security auditing with cargo-audit and cargo-deny
 
-[Unreleased]: https://github.com/ThreatFlux/ollama_rust_sdk/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/ThreatFlux/ollama_rust_sdk/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/ThreatFlux/ollama_rust_sdk/compare/v0.2.0...v0.2.2
+[0.2.0]: https://github.com/ThreatFlux/ollama_rust_sdk/compare/v0.1.6...v0.2.0
 [0.1.6]: https://github.com/ThreatFlux/ollama_rust_sdk/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/ThreatFlux/ollama_rust_sdk/compare/v0.1.4...v0.1.5
 [0.1.1]: https://github.com/ThreatFlux/ollama_rust_sdk/releases/tag/v0.1.1
