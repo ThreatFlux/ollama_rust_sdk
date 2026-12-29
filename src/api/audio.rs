@@ -4,7 +4,10 @@ use super::openai::OpenAiApi;
 use crate::{
     error::Result,
     models::audio::{SpeechRequest, Transcription, TranscriptionEvent, TranscriptionRequest},
-    streaming::{audio::AudioStream, sse::EventStream},
+    streaming::{
+        audio::AudioStream,
+        sse::{End, EventStream},
+    },
     utils::http::{expect_success, read_json},
 };
 use reqwest::{
@@ -86,9 +89,10 @@ impl OpenAiApi {
     async fn stream_text(&self, path: &str, form: Form) -> Result<EventStream<TranscriptionEvent>> {
         let response = self.upload(path, form.text("stream", "true")).await?;
         let response = expect_success(response).await?;
-        Ok(EventStream::new(response.bytes_stream(), |event| {
-            matches!(event, TranscriptionEvent::Done { .. })
-        }))
+        Ok(EventStream::new(
+            response.bytes_stream(),
+            End::Event(|event| matches!(event, TranscriptionEvent::Done { .. })),
+        ))
     }
 }
 

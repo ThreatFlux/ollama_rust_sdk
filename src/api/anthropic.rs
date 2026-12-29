@@ -3,7 +3,7 @@
 use crate::{
     error::Result,
     models::anthropic::{MessagesEvent, MessagesRequest, MessagesResponse},
-    streaming::sse::EventStream,
+    streaming::sse::{End, EventStream},
     utils::http::{HttpClient, expect_success, read_json},
 };
 use reqwest::Response;
@@ -55,8 +55,9 @@ impl AnthropicApi {
     ) -> Result<EventStream<MessagesEvent>> {
         request.stream = Some(true);
         let response = expect_success(self.post(&request).await?).await?;
-        Ok(EventStream::new(response.bytes_stream(), |event| {
-            matches!(event, MessagesEvent::MessageStop)
-        }))
+        Ok(EventStream::new(
+            response.bytes_stream(),
+            End::Event(|event| matches!(event, MessagesEvent::MessageStop)),
+        ))
     }
 }

@@ -171,6 +171,23 @@ async fn streamed_text_ends_with_the_whole_transcript() {
 }
 
 #[tokio::test]
+async fn a_partial_transcript_never_passes_for_a_complete_one() {
+    // The marker ends other OpenAI streams, not this one.
+    for end in ["", "data: [DONE]\n\n"] {
+        let body =
+            format!("data: {{\"delta\":\"part1\",\"type\":\"transcript.text.delta\"}}\n\n{end}");
+        let response = ResponseTemplate::new(200).set_body_raw(body, "text/event-stream");
+        let (_server, client) = serve("/v1/audio/transcriptions", response).await;
+        let request = TranscriptionRequest::new("gemma4:e2b", AUDIO);
+        let events: Vec<_> =
+            client.openai().transcribe_stream(request).await.unwrap().collect().await;
+        assert_eq!(events.len(), 2, "{end}");
+        assert!(events[0].is_ok());
+        assert!(matches!(events[1], Err(OllamaError::StreamError(_))));
+    }
+}
+
+#[tokio::test]
 async fn a_stream_that_fails_midway_keeps_its_text_and_reports_why() {
     let body = concat!(
         "data: {\"delta\":\"part1\",\"type\":\"transcript.text.delta\"}\n\n",

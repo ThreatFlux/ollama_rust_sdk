@@ -7,7 +7,7 @@ use crate::{
         CompatibleModelList, Completion, CompletionRequest, EmbeddingList, EmbeddingsRequest,
         ResponsesEvent, ResponsesRequest, ResponsesResponse,
     },
-    streaming::sse::EventStream,
+    streaming::sse::{End, EventStream},
     utils::http::{HttpClient, expect_success, read_json},
 };
 use reqwest::Response;
@@ -59,7 +59,7 @@ impl OpenAiApi {
     ) -> Result<EventStream<ChatCompletionChunk>> {
         request.stream = Some(true);
         let response = expect_success(self.post("v1/chat/completions", &request).await?).await?;
-        Ok(EventStream::new(response.bytes_stream(), |_| false))
+        Ok(EventStream::new(response.bytes_stream(), End::Marker))
     }
 
     /// Complete a text
@@ -81,7 +81,7 @@ impl OpenAiApi {
     ) -> Result<EventStream<Completion>> {
         request.stream = Some(true);
         let response = expect_success(self.post("v1/completions", &request).await?).await?;
-        Ok(EventStream::new(response.bytes_stream(), |_| false))
+        Ok(EventStream::new(response.bytes_stream(), End::Marker))
     }
 
     /// Embed one or more texts
@@ -129,7 +129,7 @@ impl OpenAiApi {
     ) -> Result<EventStream<ResponsesEvent>> {
         request.stream = Some(true);
         let response = expect_success(self.post("v1/responses", &request).await?).await?;
-        Ok(EventStream::new(response.bytes_stream(), ResponsesEvent::is_final))
+        Ok(EventStream::new(response.bytes_stream(), End::Event(ResponsesEvent::is_final)))
     }
 }
 

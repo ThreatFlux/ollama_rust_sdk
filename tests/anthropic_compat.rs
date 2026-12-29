@@ -173,6 +173,24 @@ async fn a_streamed_message_ends_with_its_stop_event() {
 }
 
 #[tokio::test]
+async fn a_partial_message_never_passes_for_a_complete_one() {
+    let request = json!({"model": "gemma4", "max_tokens": 1, "messages": [], "stream": true});
+    let delta = json!({"type": "content_block_delta", "index": 0,
+        "delta": {"type": "text_delta", "text": "Hel"}});
+    // The marker ends OpenAI streams, not this one.
+    for end in ["", "data: [DONE]\n\n"] {
+        let body = format!("event: content_block_delta\ndata: {delta}\n\n{end}");
+        let response = ResponseTemplate::new(200).set_body_raw(body, "text/event-stream");
+        let (_server, client) = server(request.clone(), response).await;
+        let stream = client.anthropic().message_stream(MessagesRequest::new("gemma4", 1)).await;
+        let events: Vec<_> = stream.unwrap().collect().await;
+        assert_eq!(events.len(), 2, "{end}");
+        assert_eq!(events[0].as_ref().unwrap().text(), Some("Hel"));
+        assert!(matches!(events[1], Err(OllamaError::StreamError(_))));
+    }
+}
+
+#[tokio::test]
 async fn errors_are_reported_before_and_during_a_stream() {
     let error = |message: &str| json!({"type": "error", "error": {"type": "api_error", "message": message}});
     let request = json!({"model": "gemma4", "max_tokens": 1, "messages": [], "stream": true});

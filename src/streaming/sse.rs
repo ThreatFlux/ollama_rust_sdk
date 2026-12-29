@@ -13,8 +13,16 @@ use std::{
     task::{Context, Poll, ready},
 };
 
-/// Data that ends an OpenAI-compatible stream.
+/// Data of the marker that ends some streams.
 const DONE: &[u8] = b"[DONE]";
+
+/// How the stream of an endpoint ends when it is complete. Any other end is an error.
+pub(crate) enum End<T> {
+    /// With a `[DONE]` marker.
+    Marker,
+    /// With an event that matches.
+    Event(fn(&T) -> bool),
+}
 
 /// Typed events of a compatible endpoint, as they arrive
 ///
@@ -25,8 +33,8 @@ pub struct EventStream<T> {
 }
 
 impl<T: DeserializeOwned + 'static> EventStream<T> {
-    /// Decode a response body, whose last event is `[DONE]` or one that matches `is_final`.
-    pub(crate) fn new<S, B, E>(body: S, is_final: fn(&T) -> bool) -> Self
+    /// Decode a response body that ends as the endpoint defines.
+    pub(crate) fn new<S, B, E>(body: S, end: End<T>) -> Self
     where
         S: Stream<Item = std::result::Result<B, E>> + Send + Unpin + 'static,
         B: AsRef<[u8]>,
@@ -37,7 +45,7 @@ impl<T: DeserializeOwned + 'static> EventStream<T> {
                 lines: Lines::new(body),
                 data: None,
                 limit: MAX_LINE_BYTES,
-                is_final,
+                end,
                 finished: false,
             }),
         }
@@ -58,7 +66,7 @@ struct Events<S, T> {
     data: Option<Vec<u8>>,
     /// Most bytes that the data lines of one event may add up to.
     limit: usize,
-    is_final: fn(&T) -> bool,
+    end: End<T>,
     finished: bool,
 }
 
@@ -114,9 +122,7 @@ where
                 Ok(None) => {
                     let Some(data) = this.data.take() else {
                         this.finished = true;
-                        return Poll::Ready(Some(Err(OllamaError::StreamError(
-                            "Stream ended before the final event".to_string(),
-                        ))));
+                        return Poll::Ready(Some(Err(cut_short())));
                     };
                     data
                 }
@@ -127,14 +133,25 @@ where
             };
             if data == DONE {
                 this.finished = true;
-                break;
+                return Poll::Ready(match this.end {
+                    End::Marker => None,
+                    End::Event(_) => Some(Err(cut_short())),
+                });
             }
             let event = parse_event(&data);
-            this.finished = event.as_ref().map_or(true, this.is_final);
+            this.finished = match (&event, &this.end) {
+                (Ok(event), End::Event(is_final)) => is_final(event),
+                (Ok(_), End::Marker) => false,
+                (Err(_), _) => true,
+            };
             return Poll::Ready(Some(event));
         }
         Poll::Ready(None)
     }
+}
+
+fn cut_short() -> OllamaError {
+    OllamaError::StreamError("Stream ended before the final event".to_string())
 }
 
 fn parse_event<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
@@ -153,15 +170,15 @@ mod tests {
     use serde_json::{Value, json};
     use std::convert::Infallible;
 
-    async fn events(body: &str, chunk_size: usize) -> Vec<Result<Value>> {
+    const STOP: End<Value> = End::Event(|event| event["type"] == "stop");
+
+    async fn events(body: &str, chunk_size: usize, end: End<Value>) -> Vec<Result<Value>> {
         let chunks: Vec<_> = body
             .as_bytes()
             .chunks(chunk_size)
             .map(|chunk| Ok::<_, Infallible>(chunk.to_vec()))
             .collect();
-        EventStream::new(stream::iter(chunks), |event: &Value| event["type"] == "stop")
-            .collect()
-            .await
+        EventStream::new(stream::iter(chunks), end).collect().await
     }
 
     #[tokio::test]
@@ -174,23 +191,31 @@ mod tests {
             "data: {\"text\":\"after the end\"}\n\n",
         );
         for size in 1..=body.len() {
-            let events: Vec<_> = events(body, size).await.into_iter().map(Result::unwrap).collect();
+            let events: Vec<_> =
+                events(body, size, End::Marker).await.into_iter().map(Result::unwrap).collect();
             assert_eq!(events, [json!({"text": "Grüße"}), json!({"text": "two lines"})], "{size}");
         }
     }
 
     #[tokio::test]
-    async fn a_final_event_ends_the_stream_without_done() {
-        let complete = events("data: {\"n\":1}\n\ndata: {\"type\":\"stop\"}", 9).await;
+    async fn a_final_event_ends_the_stream_without_a_marker() {
+        let complete = events("data: {\"n\":1}\n\ndata: {\"type\":\"stop\"}", 9, STOP).await;
         assert_eq!(complete.len(), 2);
         assert!(complete.iter().all(Result::is_ok));
     }
 
     #[tokio::test]
-    async fn a_missing_final_event_is_an_error() {
-        let cut = events("data: {\"n\":1}\n\n", 64).await;
-        assert_eq!(cut.len(), 2);
-        assert!(matches!(cut[1], Err(OllamaError::StreamError(_))));
+    async fn any_other_end_is_one_error() {
+        for (body, end) in [
+            ("data: {\"n\":1}\n\n", STOP),
+            ("data: {\"n\":1}\n\ndata: [DONE]\n\n", STOP),
+            ("data: {\"n\":1}\n\n", End::Marker),
+        ] {
+            let cut = events(body, 64, end).await;
+            assert_eq!(cut.len(), 2, "{body}");
+            assert!(cut[0].is_ok());
+            assert!(matches!(cut[1], Err(OllamaError::StreamError(_))));
+        }
     }
 
     #[tokio::test]
@@ -202,7 +227,7 @@ mod tests {
                 lines: Lines::new(stream::iter([Ok::<_, Infallible>(body)])),
                 data: None,
                 limit,
-                is_final: |event: &Value| *event == json!([4]),
+                end: End::Event(|event: &Value| *event == json!([4])),
                 finished: false,
             }
             .collect()
@@ -228,7 +253,7 @@ mod tests {
             r#"{"error":"runner crashed"}"#,
         ] {
             let events =
-                events(&format!("event: error\ndata: {error}\n\ndata: [DONE]\n\n"), 16).await;
+                events(&format!("event: error\ndata: {error}\n\ndata: [DONE]\n\n"), 16, STOP).await;
             assert_eq!(events.len(), 1);
             assert!(matches!(
                 &events[0],

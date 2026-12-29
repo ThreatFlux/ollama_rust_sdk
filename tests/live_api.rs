@@ -207,8 +207,10 @@ async fn openai_routes_answer_whole_and_streamed() {
         openai.completion_stream(request).await.unwrap().map(Result::unwrap).collect().await;
     assert_ne!(pieces.iter().filter_map(|piece| piece.text()).collect::<String>(), "");
 
-    let refused = openai.chat_completion_stream(ChatCompletionRequest::new("no-such-model")).await;
-    assert!(matches!(refused, Err(OllamaError::ServerError { status: 404, .. })));
+    let request = ChatCompletionRequest::new("no-such-model")
+        .message(ChatCompletionMessage::user("Say hello."));
+    let refused = openai.chat_completion_stream(request).await.map(|_| ());
+    assert!(matches!(refused, Err(OllamaError::ServerError { status: 404, .. })), "{refused:?}");
 }
 
 #[tokio::test]
