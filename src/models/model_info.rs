@@ -211,6 +211,41 @@ pub struct PullRequest {
     pub insecure: Option<bool>,
 }
 
+/// Model push request
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PushRequest {
+    /// Model to publish, named `<namespace>/<model>:<tag>`
+    pub model: String,
+
+    /// Whether to allow an insecure connection to the registry
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub insecure: Option<bool>,
+
+    /// Whether to stream progress; set by the client method that sends the request
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<bool>,
+}
+
+impl PushRequest {
+    /// Publish a model
+    pub fn new<S: Into<String>>(model: S) -> Self {
+        Self { model: model.into(), ..Self::default() }
+    }
+
+    /// Set whether to allow an insecure connection to the registry
+    pub fn insecure(mut self, insecure: bool) -> Self {
+        self.insecure = Some(insecure);
+        self
+    }
+}
+
+impl<S: Into<String>> From<S> for PushRequest {
+    fn from(model: S) -> Self {
+        Self::new(model)
+    }
+}
+
 /// Model create request with a Modelfile, which current servers refuse
 #[deprecated(
     since = "0.3.0",

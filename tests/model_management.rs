@@ -1,7 +1,9 @@
 //! Model creation and publishing against payloads shaped as Ollama documents them.
 
 use futures_util::StreamExt;
-use ollama_rust_sdk::{CreateModelRequest, OllamaClient, OllamaError};
+use ollama_rust_sdk::{
+    CreateModelRequest, OllamaClient, OllamaError, models::model_info::PushRequest,
+};
 use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -111,4 +113,53 @@ async fn create_reports_refusals_before_and_during_the_stream() {
         progress.wait().await,
         Err(OllamaError::StreamError(message)) if message == "invalid file magic"
     ));
+}
+
+#[tokio::test]
+async fn push_reports_success_with_and_without_progress() {
+    let (_server, client) = server(
+        "/api/push",
+        json!({"model": "example/mario:1b", "stream": false}),
+        ResponseTemplate::new(200).set_body_json(json!({"status": "success"})),
+    )
+    .await;
+    assert!(client.push_model("example/mario:1b").await.unwrap().is_success());
+
+    let (_server, client) = server(
+        "/api/push",
+        json!({"model": "example/mario:1b", "insecure": true, "stream": true}),
+        ResponseTemplate::new(200).set_body_string(concat!(
+            r#"{"status":"retrieving manifest"}"#,
+            "\n",
+            r#"{"status":"pushing 970aa74c0a90","digest":"sha256:970aa74c0a90","total":274290656}"#,
+            "\n",
+            r#"{"status":"pushing 970aa74c0a90","digest":"sha256:970aa74c0a90","total":274290656,"completed":137145328}"#,
+            "\n",
+            r#"{"status":"success"}"#,
+            "\n",
+        )),
+    )
+    .await;
+    let request = PushRequest::new("example/mario:1b").insecure(true);
+    let updates: Vec<_> =
+        client.push_model_stream(request).await.unwrap().map(Result::unwrap).collect().await;
+    assert_eq!(updates.len(), 4);
+    assert_eq!(updates[1].percentage(), Some(0.0));
+    assert_eq!(updates[2].percentage(), Some(50.0));
+    assert_eq!(updates[2].digest.as_deref(), Some("sha256:970aa74c0a90"));
+    assert!(updates[3].is_success());
+}
+
+#[tokio::test]
+async fn push_reports_a_refused_namespace() {
+    let (_server, client) = server(
+        "/api/push",
+        json!({"model": "mario", "stream": true}),
+        ResponseTemplate::new(200).set_body_string(
+            "{\"status\":\"retrieving manifest\"}\n{\"error\":\"you are not authorized to push to this namespace\"}\n",
+        ),
+    )
+    .await;
+    let error = client.push_model_stream("mario").await.unwrap().wait().await.unwrap_err();
+    assert!(error.to_string().contains("not authorized to push"));
 }

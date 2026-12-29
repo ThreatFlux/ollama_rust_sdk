@@ -7,8 +7,8 @@ use crate::{
     models::{
         create::CreateModelRequest,
         model_info::{
-            CopyRequest, DeleteRequest, ModelInfo, ModelList, PullRequest, RunningModels,
-            ShowRequest,
+            CopyRequest, DeleteRequest, ModelInfo, ModelList, PullRequest, PushRequest,
+            RunningModels, ShowRequest,
         },
     },
     streaming::{
@@ -197,6 +197,32 @@ impl ModelsApi {
         }
 
         Ok(NdjsonStream::new(response.bytes_stream()))
+    }
+
+    /// Publish a model to its registry, without progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn push(
+        http_client: &Arc<HttpClient>,
+        mut request: PushRequest,
+    ) -> Result<ProgressUpdate> {
+        request.stream = Some(false);
+        read_json(http_client.post("api/push").json(&request).send().await?).await
+    }
+
+    /// Publish a model to its registry, with progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn push_stream(
+        http_client: &Arc<HttpClient>,
+        mut request: PushRequest,
+    ) -> Result<ProgressStream> {
+        request.stream = Some(true);
+        let response = http_client.post("api/push").json(&request).send().await?;
+        let response = expect_success(response).await?;
+        Ok(ProgressStream::new(NdjsonStream::new(response.bytes_stream())))
     }
 
     /// Copy a model

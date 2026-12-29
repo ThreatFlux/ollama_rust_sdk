@@ -8,7 +8,7 @@ use crate::{
     models::{
         create::CreateModelRequest,
         embedding::EmbedRequest,
-        model_info::{ModelInfo, ModelList, RunningModels},
+        model_info::{ModelInfo, ModelList, PushRequest, RunningModels},
     },
     streaming::progress::{ProgressStream, ProgressUpdate},
     utils::http::HttpClient,
@@ -193,6 +193,26 @@ impl OllamaClient {
         modelfile: &str,
     ) -> Result<impl tokio_stream::Stream<Item = Result<serde_json::Value>>> {
         ModelsApi::create_model_stream(&self.http_client, name, modelfile).await
+    }
+
+    /// Publish a model to its registry
+    ///
+    /// Pass a name such as `namespace/model:tag`, or a [`PushRequest`] for more control. The server
+    /// must be signed in to an account that owns the namespace. Large models can outlast the
+    /// client's timeout, so raise it or follow the work with
+    /// [`push_model_stream`](Self::push_model_stream).
+    pub async fn push_model<R: Into<PushRequest>>(&self, request: R) -> Result<ProgressUpdate> {
+        ModelsApi::push(&self.http_client, request.into()).await
+    }
+
+    /// Publish a model to its registry and follow its progress
+    ///
+    /// The client's timeout covers the whole stream.
+    pub async fn push_model_stream<R: Into<PushRequest>>(
+        &self,
+        request: R,
+    ) -> Result<ProgressStream> {
+        ModelsApi::push_stream(&self.http_client, request.into()).await
     }
 
     /// Copy a model
