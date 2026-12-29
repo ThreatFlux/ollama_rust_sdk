@@ -148,6 +148,12 @@ impl PostRequestBuilder<'_> {
         self
     }
 
+    /// Set a form body with files
+    pub fn multipart(mut self, form: reqwest::multipart::Form) -> Self {
+        self.request = self.request.multipart(form);
+        self
+    }
+
     /// Add a header
     pub fn header<K, V>(mut self, key: K, value: V) -> Self
     where

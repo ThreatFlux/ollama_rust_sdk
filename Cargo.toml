@@ -22,7 +22,7 @@ path = "src/main.rs"
 
 [dependencies]
 # HTTP client and async runtime
-reqwest = { version = "0.13.5", features = ["json", "stream"] }
+reqwest = { version = "0.13.5", features = ["json", "multipart", "stream"] }
 tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tokio-stream = "0.1.19"
 

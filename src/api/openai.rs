@@ -21,7 +21,7 @@ use std::sync::Arc;
 /// format, and Ollama supports only part of it.
 #[derive(Debug, Clone)]
 pub struct OpenAiApi {
-    http_client: Arc<HttpClient>,
+    pub(super) http_client: Arc<HttpClient>,
 }
 
 impl OpenAiApi {
@@ -29,7 +29,11 @@ impl OpenAiApi {
         Self { http_client }
     }
 
-    async fn post<T: Serialize + Sync>(&self, path: &str, request: &T) -> Result<Response> {
+    pub(super) async fn post<T: Serialize + Sync>(
+        &self,
+        path: &str,
+        request: &T,
+    ) -> Result<Response> {
         self.http_client.post(path).json(request).send().await
     }
 

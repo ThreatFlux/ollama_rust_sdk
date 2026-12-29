@@ -1,5 +1,6 @@
 //! Data models for the Ollama API
 
+pub mod audio;
 pub mod chat;
 pub mod common;
 pub mod create;

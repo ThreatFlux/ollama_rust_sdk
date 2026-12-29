@@ -74,6 +74,7 @@ pub use builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder}
 
 // Re-export streaming types
 pub use streaming::{
+    audio::AudioStream,
     progress::{ProgressStream, ProgressUpdate},
     sse::EventStream,
     stream::{ChatStream, GenerateStream, StreamChunk},

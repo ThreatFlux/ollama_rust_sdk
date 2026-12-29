@@ -1,5 +1,6 @@
 //! Streaming utilities
 
+pub mod audio;
 mod lines;
 pub(crate) mod ndjson;
 pub mod progress;

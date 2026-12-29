@@ -1,5 +1,6 @@
 //! API modules for different Ollama endpoints
 
+pub mod audio;
 pub mod blobs;
 pub mod chat;
 pub mod embeddings;
