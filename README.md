@@ -155,11 +155,12 @@ for new code.
 | Create and delete a model | [`create_model.rs`](examples/create_model.rs) | `cargo run --example create_model` |
 | Search the web | [`web_search.rs`](examples/web_search.rs) | `cargo run --example web_search` |
 | Ask a decision model | [`decisions.rs`](examples/decisions.rs) | `cargo run --example decisions` |
-| Transcribe a recording | [`audio.rs`](examples/audio.rs) | `AUDIO_FILE=speech.wav cargo run --example audio` |
+| Transcribe a recording | [`audio.rs`](examples/audio.rs) | `OLLAMA_MODEL=gemma4:e2b AUDIO_FILE=recording.wav cargo run --example audio` |
 | Use the compatible routes | [`compatible_routes.rs`](examples/compatible_routes.rs) | `cargo run --example compatible_routes` |
 
-Examples make live network requests and may require a model with specific capabilities. Read the
-example source and update its model name for your Ollama installation before running it.
+Examples make live network requests and may require a model with specific capabilities. Some take the
+model from `OLLAMA_MODEL`. Read the example source, and update its model name for your Ollama
+installation where it has one, before running it.
 
 ## CLI
 
