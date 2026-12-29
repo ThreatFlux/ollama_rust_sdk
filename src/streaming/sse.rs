@@ -122,10 +122,11 @@ where
                     }
                     continue;
                 }
-                Ok(Some(_)) => match this.data.take() {
-                    Some(data) => data,
-                    None => continue,
-                },
+                Ok(Some(_)) => {
+                    this.started = true;
+                    let Some(data) = this.data.take() else { continue };
+                    data
+                }
                 // The last event may lack its blank line. Anything else is a stream cut short.
                 Ok(None) => {
                     let Some(data) = this.data.take() else {
@@ -208,6 +209,13 @@ mod tests {
                 "{size}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_byte_order_mark_is_skipped_on_the_first_line_only() {
+        let body = "\n\u{feff}data: {\"n\":1}\n\ndata: {\"n\":2}\n\ndata: [DONE]\n\n";
+        let events = events(body, 64, End::Marker).await;
+        assert_eq!(events.into_iter().map(Result::unwrap).collect::<Vec<_>>(), [json!({"n": 2})]);
     }
 
     #[tokio::test]
