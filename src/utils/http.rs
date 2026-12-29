@@ -88,11 +88,7 @@ impl HttpClient {
                 .or_insert(HeaderValue::from_static("application/json"));
         }
 
-        let response = self.client.execute(request).await.map_err(|e| {
-            if e.is_timeout() { OllamaError::Timeout } else { OllamaError::NetworkError(e) }
-        })?;
-
-        Ok(response)
+        Ok(self.client.execute(request).await?)
     }
 }
 
@@ -110,8 +106,13 @@ pub(crate) async fn expect_success(response: Response) -> Result<Response> {
 
 /// Read a successful response as JSON.
 pub(crate) async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T> {
-    let response = expect_success(response).await?;
-    response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))
+    decode_json(expect_success(response).await?).await
+}
+
+/// Read a body as JSON, whatever the status.
+pub(crate) async fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let body = response.bytes().await?;
+    serde_json::from_slice(&body).map_err(|e| OllamaError::InvalidResponse(e.to_string()))
 }
 
 /// Parse a configured header, naming the header but never its value when it is invalid.

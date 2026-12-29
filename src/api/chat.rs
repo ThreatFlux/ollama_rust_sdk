@@ -4,7 +4,7 @@ use crate::{
     error::{OllamaError, Result},
     models::chat::{ChatRequest, ChatResponse},
     streaming::ndjson::NdjsonStream,
-    utils::http::HttpClient,
+    utils::http::{HttpClient, decode_json},
 };
 use std::sync::Arc;
 
@@ -34,8 +34,7 @@ impl ChatApi {
             });
         }
 
-        let chat_response: ChatResponse =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let chat_response: ChatResponse = decode_json(response).await?;
 
         Ok(chat_response)
     }

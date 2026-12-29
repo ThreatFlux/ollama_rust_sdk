@@ -3,6 +3,7 @@
 use crate::error::{OllamaError, Result};
 use futures_util::Stream;
 use std::{
+    any::Any,
     fmt::Display,
     pin::Pin,
     task::{Context, Poll, ready},
@@ -86,7 +87,7 @@ impl<S, B, E> Lines<S>
 where
     S: Stream<Item = std::result::Result<B, E>> + Unpin,
     B: AsRef<[u8]>,
-    E: Display,
+    E: Display + 'static,
 {
     pub(super) fn poll_line(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Line>>> {
         loop {
@@ -99,11 +100,19 @@ where
             match ready!(Pin::new(&mut self.body).poll_next(cx)) {
                 Some(Ok(chunk)) => self.push(chunk.as_ref()),
                 Some(Err(error)) => {
-                    return Poll::Ready(Some(Err(OllamaError::StreamError(error.to_string()))));
+                    return Poll::Ready(Some(Err(body_error(&error))));
                 }
                 None => self.body_ended = true,
             }
         }
+    }
+}
+
+/// Report a body that broke off, and a passed deadline as such.
+fn body_error<E: Display + 'static>(error: &E) -> OllamaError {
+    match (error as &dyn Any).downcast_ref::<reqwest::Error>() {
+        Some(error) if error.is_timeout() => OllamaError::Timeout,
+        _ => OllamaError::StreamError(error.to_string()),
     }
 }
 

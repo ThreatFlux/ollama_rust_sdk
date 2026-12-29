@@ -4,7 +4,7 @@ use crate::{
     error::{OllamaError, Result},
     models::generation::{GenerateRequest, GenerateResponse},
     streaming::ndjson::NdjsonStream,
-    utils::http::HttpClient,
+    utils::http::{HttpClient, decode_json},
 };
 use std::sync::Arc;
 
@@ -31,8 +31,7 @@ impl GenerateApi {
             });
         }
 
-        let generate_response: GenerateResponse =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let generate_response: GenerateResponse = decode_json(response).await?;
 
         Ok(generate_response)
     }

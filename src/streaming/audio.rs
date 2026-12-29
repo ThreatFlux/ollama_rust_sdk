@@ -18,8 +18,7 @@ impl AudioStream {
     pub(crate) fn new(response: reqwest::Response) -> Self {
         let pieces = response.bytes_stream().map(|piece| match piece {
             Ok(piece) => Ok(piece.to_vec()),
-            Err(error) if error.is_timeout() => Err(OllamaError::Timeout),
-            Err(error) => Err(OllamaError::NetworkError(error)),
+            Err(error) => Err(OllamaError::from(error)),
         });
         Self { inner: Box::pin(pieces) }
     }

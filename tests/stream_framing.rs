@@ -1,7 +1,7 @@
 //! Streams must decode the same way however the network divides them into chunks.
 
 use futures_util::{Stream, StreamExt};
-use ollama_rust_sdk::{OllamaClient, OllamaError};
+use ollama_rust_sdk::{ClientConfig, OllamaClient, OllamaError};
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -150,4 +150,35 @@ async fn an_error_object_in_the_stream_reaches_the_caller() {
     let error = stream.collect_response().await.unwrap_err();
     assert!(error.to_string().contains("an error was encountered while running the model"));
     server.join().unwrap();
+}
+
+#[tokio::test]
+async fn a_deadline_that_passes_while_a_body_arrives_is_a_timeout() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = ClientConfig::builder()
+        .base_url(format!("http://{}", listener.local_addr().unwrap()))
+        .timeout(Duration::from_millis(300))
+        .build()
+        .unwrap();
+    // Send the headers and the start of a body, and then nothing more.
+    std::thread::spawn(move || {
+        let mut open = Vec::new();
+        for connection in listener.incoming() {
+            let mut connection = connection.unwrap();
+            // A request in these tests fits one read.
+            assert_ne!(connection.read(&mut [0; 4096]).unwrap(), 0);
+            write!(connection, "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n").unwrap();
+            writeln!(connection, r#"{{"status":"pulling"}}"#).unwrap();
+            open.push(connection);
+        }
+    });
+
+    let client = OllamaClient::with_config(config).unwrap();
+    let mut stream = client.pull_model_stream("llama3").await.unwrap();
+    assert_eq!(stream.next().await.unwrap().unwrap()["status"], "pulling");
+    assert!(matches!(stream.next().await, Some(Err(OllamaError::Timeout))));
+    assert!(stream.next().await.is_none());
+    assert!(matches!(client.pull_model("llama3").await, Err(OllamaError::Timeout)));
+    assert!(matches!(client.list_models().await, Err(OllamaError::Timeout)));
+    assert!(matches!(client.version().await, Err(OllamaError::Timeout)));
 }

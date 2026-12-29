@@ -41,7 +41,7 @@ impl<T: DeserializeOwned + 'static> EventStream<T> {
     where
         S: Stream<Item = std::result::Result<B, E>> + Send + Unpin + 'static,
         B: AsRef<[u8]>,
-        E: Display,
+        E: Display + 'static,
     {
         Self {
             inner: Box::pin(Events {
@@ -105,7 +105,7 @@ impl<S, T, B, E> Stream for Events<S, T>
 where
     S: Stream<Item = std::result::Result<B, E>> + Unpin,
     B: AsRef<[u8]>,
-    E: Display,
+    E: Display + 'static,
     T: DeserializeOwned,
 {
     type Item = Result<T>;

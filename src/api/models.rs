@@ -15,7 +15,7 @@ use crate::{
         ndjson::NdjsonStream,
         progress::{ProgressStream, ProgressUpdate},
     },
-    utils::http::{HttpClient, expect_success},
+    utils::http::{HttpClient, decode_json, expect_success},
 };
 use reqwest::Response;
 use std::sync::Arc;
@@ -38,8 +38,7 @@ impl ModelsApi {
             });
         }
 
-        let model_list: ModelList =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let model_list: ModelList = decode_json(response).await?;
 
         Ok(model_list)
     }
@@ -70,8 +69,7 @@ impl ModelsApi {
             });
         }
 
-        let model_info: ModelInfo =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let model_info: ModelInfo = decode_json(response).await?;
 
         Ok(model_info)
     }
@@ -268,8 +266,7 @@ impl ModelsApi {
             });
         }
 
-        let running_models: RunningModels =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let running_models: RunningModels = decode_json(response).await?;
 
         Ok(running_models)
     }

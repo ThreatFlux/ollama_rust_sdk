@@ -53,7 +53,7 @@ impl<S, T, B, E> Stream for NdjsonStream<S, T>
 where
     S: Stream<Item = std::result::Result<B, E>> + Unpin,
     B: AsRef<[u8]>,
-    E: Display,
+    E: Display + 'static,
     T: DeserializeOwned,
 {
     type Item = Result<T>;
