@@ -169,8 +169,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("     → {result}");
 
             // Add tool result to conversation
-            let tool_id = call.id.clone().unwrap_or_else(|| "tool_call".to_string());
-            messages.push(ChatMessage::tool(result, tool_id));
+            let mut answer = ChatMessage::tool_result(&call.function.name, result);
+            answer.tool_call_id.clone_from(&call.id);
+            messages.push(answer);
         }
 
         // Step 2: Stream final response with tool results

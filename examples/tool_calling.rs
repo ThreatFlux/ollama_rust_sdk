@@ -300,25 +300,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("\n🤖 Assistant: {}", response.message.content);
 
                 // Check if the model made any tool calls
-                if let Some(tool_calls) = response.message.tool_calls {
+                if let Some(tool_calls) = &response.message.tool_calls {
                     println!("\n📞 Tool Calls Requested: {}", tool_calls.len());
 
                     // Add assistant's message with tool calls to history
-                    let mut assistant_msg = ChatMessage::assistant(&response.message.content);
-                    assistant_msg.tool_calls = Some(tool_calls.clone());
-                    messages.push(assistant_msg);
+                    messages.push(response.message.clone());
 
                     // Process each tool call
-                    for tool_call in &tool_calls {
+                    for tool_call in tool_calls {
                         let result = process_tool_call(tool_call);
                         println!("     Result: {result}");
 
                         // Add tool response to messages
-                        let tool_id = tool_call
-                            .id
-                            .clone()
-                            .unwrap_or_else(|| format!("call_{}", uuid::Uuid::new_v4()));
-                        messages.push(ChatMessage::tool(result, tool_id));
+                        let mut answer = ChatMessage::tool_result(&tool_call.function.name, result);
+                        answer.tool_call_id.clone_from(&tool_call.id);
+                        messages.push(answer);
                     }
 
                     // Send the tool results back to the model
@@ -406,20 +402,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(response) => {
                 println!("\n🤖 {}", response.message.content);
 
-                let mut assistant_msg = ChatMessage::assistant(&response.message.content);
-
-                if let Some(tool_calls) = response.message.tool_calls {
+                conversation.push(response.message.clone());
+                if let Some(tool_calls) = &response.message.tool_calls {
                     println!("\n🔧 Making {} tool call(s)...", tool_calls.len());
-                    assistant_msg.tool_calls = Some(tool_calls.clone());
-                    conversation.push(assistant_msg);
 
-                    for tool_call in &tool_calls {
+                    for tool_call in tool_calls {
                         let result = process_tool_call(tool_call);
-                        let tool_id = tool_call
-                            .id
-                            .clone()
-                            .unwrap_or_else(|| format!("call_{}", uuid::Uuid::new_v4()));
-                        conversation.push(ChatMessage::tool(result, tool_id));
+                        let mut answer = ChatMessage::tool_result(&tool_call.function.name, result);
+                        answer.tool_call_id.clone_from(&tool_call.id);
+                        conversation.push(answer);
                     }
 
                     // Get final response with tool results
@@ -435,8 +426,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         println!("📊 {}", final_response.message.content);
                         conversation.push(ChatMessage::assistant(&final_response.message.content));
                     }
-                } else {
-                    conversation.push(assistant_msg);
                 }
             }
             Err(e) => {

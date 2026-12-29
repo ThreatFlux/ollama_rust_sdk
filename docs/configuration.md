@@ -1,7 +1,6 @@
 # Configuration and reliability
 
-The SDK is local-first, but it can connect to any trusted endpoint that serves compatible native
-Ollama `/api` routes. Configuration controls transport behavior; model availability and capabilities
+The SDK is local-first, but it can connect to any trusted endpoint that serves Ollama's routes. Configuration controls transport behavior; model availability and capabilities
 remain properties of the selected server.
 
 ## Client construction
@@ -64,9 +63,21 @@ Header values that are not JSON strings are converted to their JSON representati
 for predictable wire values.
 
 `OLLAMA_MODEL` is used by this repository's quickstart example; it is not read by the SDK itself.
-The SDK also does not read `OLLAMA_API_KEY` automatically. Consult
-[Ollama authentication](https://docs.ollama.com/api/authentication) for the endpoint you use, then
-provide any required authorization through a custom header.
+
+`from_env()` does not read `OLLAMA_API_KEY`, so that a key set for Ollama's cloud never reaches
+another server. Connect to the cloud on purpose instead:
+
+```rust,no_run
+use ollama_rust_sdk::OllamaClient;
+
+let client = OllamaClient::cloud_from_env()?; // OLLAMA_API_KEY
+let client = OllamaClient::cloud("your-api-key")?;
+# Ok::<(), ollama_rust_sdk::OllamaError>(())
+```
+
+Both use `https://ollama.com` and the default configuration. `ClientConfigBuilder::api_key` adds the
+same bearer token to any other configuration. Hosted web search and fetch need such a client. See
+[Ollama authentication](https://docs.ollama.com/api/authentication).
 
 ## Base URL rules
 
@@ -74,7 +85,7 @@ Pass a server origin, not an API endpoint:
 
 - Use `http://127.0.0.1:11434` for a default local server.
 - Use an HTTPS origin such as `https://ollama.example.com` for a protected remote deployment.
-- Do not append `/api`; the SDK adds endpoint paths such as `/api/generate`.
+- Do not append `/api` or `/v1`; the SDK adds endpoint paths such as `/api/generate`.
 - Avoid path-prefixed base URLs. Endpoint paths begin with `/` and replace an existing URL path.
 
 The URL must parse successfully, but construction does not contact the server. Use `health()` or
@@ -89,14 +100,18 @@ For remote deployments:
 
 - Prefer HTTPS and validate the deployment's certificate and hostname strategy.
 - Add the authentication headers required by the server or reverse proxy.
-- Treat `OLLAMA_API_HEADERS` as a secret when it contains credentials.
+- Treat `OLLAMA_API_HEADERS` as a secret when it contains credentials. Debug output of the client and
+  its configuration shows header names only, an invalid header is reported without its value, and
+  `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key` are marked sensitive for the HTTP
+  layer.
 - Disable redirects with `follow_redirects(false)` when redirects are not part of the deployment.
 - Do not point a credential-bearing client at user-supplied or untrusted base URLs.
 
 ## Timeouts, retries, and cancellation
 
 `ClientConfig::timeout` defaults to two minutes and is passed to Reqwest as a whole-request timeout.
-Long model loads, pulls, generation, and streaming sessions may need a larger value. Conversely,
+Long model loads, pulls, pushes, uploads, generation, and streaming sessions may need a larger value.
+Conversely,
 latency-sensitive applications should use a shorter workload-specific deadline.
 
 The SDK does **not** currently retry requests. Although `ClientConfig` contains `max_retries` and
@@ -135,14 +150,28 @@ statuses. Use `version()` or a normal API request when the original error matter
 
 ## Streaming behavior
 
-Generation and chat streams deserialize newline-delimited JSON into typed chunks. The current parser
-processes each transport chunk independently; a JSON record split across chunks can produce
-`InvalidResponse`. Applications should:
+Native streams carry newline-delimited JSON and the compatible routes server-sent events. Both are
+decoded record by record, however the network splits them, with a limit of 8 MiB for one record.
 
-- handle an error item after a stream was created;
-- stop consuming when their own deadline or cancellation signal fires;
-- avoid assuming one network chunk equals one semantic response; and
-- test streaming against the exact Ollama server and proxy versions used in production.
+- A request that the server refuses fails before the stream starts, with the server's message.
+- An error that the server reports later arrives as a `StreamError` item, and the stream ends.
+- A stream that closes before its final record also ends with a `StreamError`, so output that was cut
+  short never passes for a complete reply.
+- `collect_response()` joins content, thinking, tool calls and log probabilities of all chunks.
+- `ProgressStream::wait()` follows a creation or push until it reports success. Without progress
+  updates, `create`, `push_model` and `pull_model` also succeed only on that status.
+
+Applications should handle an error item after a stream was created, and stop consuming when their
+own deadline or cancellation signal fires.
+
+## Keeping models loaded
+
+| Value | Sent as | Effect |
+| --- | --- | --- |
+| No `keep_alive` | Nothing | The server's default, five minutes unless it was configured |
+| `KeepAlive::Seconds(n)`, `Duration("10m")` | `n`, `"10m"` | Stays loaded that long after the request |
+| `KeepAlive::Never` | `0` | Unloads after the request |
+| `KeepAlive::Forever` | `-1` | Stays loaded until the server stops |
 
 ## Cargo features and TLS
 

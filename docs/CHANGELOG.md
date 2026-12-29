@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+These changes extend public types and need the next minor release, 0.3.0, not a patch. See
+[Migration](#migration-to-030).
+
+### Added
+
+- `OllamaClient::create` and `create_stream` with `CreateModelRequest`, which creates a model from
+  another one or from uploaded files. `ProgressStream` and `ProgressUpdate` report progress.
+- `push_model` and `push_model_stream`.
+- `think` on generation and chat requests, `thinking` in their replies, and `Think`.
+- `ResponseFormat::Schema`, for output that matches a JSON schema.
+- `suffix`, `truncate`, `shift`, `min_p`, `logprobs` and `top_logprobs` on requests, and creation time,
+  stop reason, cached prompt tokens and log probabilities in replies.
+- `dimensions` for embeddings.
+- `ChatMessage::tool_result`, `ChatMessage::tool_name` and `FunctionCall::index`, to replay tool calls.
+- Capabilities, thinking controls, metadata, licenses and voices in `ModelInfo`,
+  `ModelInfo::has_capability` and `context_length`, `show_model_verbose`, and the context length of
+  running models. `ollama-cli models show` prints the capabilities and context length.
+- `KeepAlive::Forever`.
+- `OllamaClient::cloud`, `OllamaClient::cloud_from_env` and `ClientConfigBuilder::api_key`.
+- `web_search` and `web_fetch`, through Ollama's hosted API.
+- `system_one`, which asks decision models typed questions.
+- `OllamaClient::openai` for the OpenAI-compatible chat, text completion, embedding, model, response,
+  speech, transcription and translation routes. It turns on Reqwest's `multipart` feature.
+- `OllamaClient::anthropic` for the Anthropic-compatible messages route.
+- Live API tests in the "Ollama Integration Tests" workflow, and seven examples.
+
+### Changed
+
+- `KeepAlive::Never` unloads the model after the request. It used to select the server's default.
+- `pull_model` fails unless the server reports success.
+- Streams that end before their final record, or that carry an error object, end with a
+  `StreamError`. They used to end silently or with an `InvalidResponse`.
+- `create_blob` and `blob_exists` refuse a digest with characters that no digest has, such as `/` or `?`.
+- A header set on a request takes precedence over a configured one, and each is sent once.
+- Debug output of `ClientConfig`, its builder and `OllamaClient` hides header values.
+- `prompt_eval_rate` leaves out the prompt tokens that came from the cache.
+- Show, pull and delete requests name the model in `model` instead of the deprecated `name`. The Rust
+  fields keep their names.
+
+### Deprecated
+
+- `create_model`, `create_model_stream` and `CreateRequest`. Current servers refuse a Modelfile.
+
+### Fixed
+
+- Blob uploads use POST and a single content type. PUT never reached a current server.
+- Streams no longer lose records, fail or garble text when a network chunk splits a record or holds
+  several.
+- `collect_response` keeps tool calls that arrive before the final message.
+- `version` reports an error status instead of returning the error body.
+- Legacy embedding replies without a model are read.
+
+### Migration to 0.3.0
+
+- **Struct literals:** `ChatMessage`, `ChatRequest`, `ChatResponse`, `GenerateRequest`,
+  `GenerateResponse`, `EmbedRequest`, `Options`, `FunctionCall`, `Model`, `ModelInfo` and
+  `RunningModel` have new fields. Use the builders and constructors, or end a literal with
+  `..Default::default()` where the type has a default.
+- **Matches:** `KeepAlive` and `ResponseFormat` have new variants and may get more. Add a `_` arm.
+- **Model creation:** replace `create_model(name, modelfile)` with
+  `create(CreateModelRequest::new(name).from_model(source))`, and set the system prompt, template and
+  parameters with its other methods.
+- **Keep-alive:** where `KeepAlive::Never` was meant to select the server's default, leave the setting
+  out.
+
 ## [0.2.2] - 2026-12-26
 
 ### Changed
