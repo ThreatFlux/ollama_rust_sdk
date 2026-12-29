@@ -1,6 +1,8 @@
 //! Chat API request and response models
 
 use crate::models::common::{KeepAlive, Options, ResponseFormat, Think, Tool, ToolCall};
+use crate::models::logprobs::Logprob;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Role of a message in a chat conversation
@@ -153,6 +155,22 @@ pub struct ChatRequest {
     /// Whether and how much the model thinks before it answers
     #[serde(skip_serializing_if = "Option::is_none")]
     pub think: Option<Think>,
+
+    /// Whether to shorten a prompt that exceeds the context window instead of failing
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncate: Option<bool>,
+
+    /// Whether to drop the oldest tokens when the context window fills up instead of stopping
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shift: Option<bool>,
+
+    /// Whether to return the log probability of each generated token
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logprobs: Option<bool>,
+
+    /// How many of the most likely tokens to return per position, from 0 to 20
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_logprobs: Option<u32>,
 }
 
 /// Tool choice strategy
@@ -248,8 +266,20 @@ pub struct ChatResponse {
     /// The generated message
     pub message: ChatMessage,
 
+    /// When the server created this response
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Timestamp>,
+
     /// Whether this is the final response
     pub done: bool,
+
+    /// Why the model stopped, such as `stop` or `length`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
+
+    /// Log probabilities of the generated tokens, if the request asked for them
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logprobs: Option<Vec<Logprob>>,
 
     /// Total duration in nanoseconds
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -263,7 +293,11 @@ pub struct ChatResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_eval_count: Option<u32>,
 
-    /// Prompt evaluation duration in nanoseconds
+    /// Prompt tokens read from the cache, which are part of `prompt_eval_count`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_cached_count: Option<u32>,
+
+    /// Prompt evaluation duration in nanoseconds, without the cached tokens
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_eval_duration: Option<u64>,
 

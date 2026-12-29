@@ -270,6 +270,12 @@ impl EmbedRequestBuilder {
         self
     }
 
+    /// Set the number of dimensions to return, for models that support shorter embeddings
+    pub fn dimensions(mut self, dimensions: u32) -> Self {
+        self.request.dimensions = Some(dimensions);
+        self
+    }
+
     /// Send the embedding request
     pub async fn send(self) -> Result<crate::models::embedding::EmbedResponse> {
         EmbeddingsApi::embed(&self.http_client, self.request).await

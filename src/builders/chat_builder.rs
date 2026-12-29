@@ -145,6 +145,33 @@ impl ChatBuilder {
         self
     }
 
+    /// Set whether to shorten a prompt that exceeds the context window instead of failing
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.request.truncate = Some(truncate);
+        self
+    }
+
+    /// Set whether to drop the oldest tokens when the context window fills up instead of stopping
+    pub fn shift(mut self, shift: bool) -> Self {
+        self.request.shift = Some(shift);
+        self
+    }
+
+    /// Return the log probability of each generated token
+    pub fn logprobs(mut self, logprobs: bool) -> Self {
+        self.request.logprobs = Some(logprobs);
+        self
+    }
+
+    /// Return this many of the most likely tokens per position, from 0 to 20
+    ///
+    /// The server ignores the number unless log probabilities are on, so this turns them on.
+    pub fn top_logprobs(mut self, top_logprobs: u32) -> Self {
+        self.request.logprobs = Some(true);
+        self.request.top_logprobs = Some(top_logprobs);
+        self
+    }
+
     /// Send the request (non-streaming)
     ///
     /// # Errors

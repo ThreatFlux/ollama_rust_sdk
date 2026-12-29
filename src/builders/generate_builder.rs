@@ -37,6 +37,12 @@ impl GenerateBuilder {
         self
     }
 
+    /// Set the text after the insertion point, for models that fill in the middle
+    pub fn suffix<S: Into<String>>(mut self, suffix: S) -> Self {
+        self.request.suffix = Some(suffix.into());
+        self
+    }
+
     /// Set the system message
     pub fn system<S: Into<String>>(mut self, system: S) -> Self {
         self.request.system = Some(system.into());
@@ -123,6 +129,33 @@ impl GenerateBuilder {
     /// Add images for multimodal models
     pub fn images(mut self, images: Vec<String>) -> Self {
         self.request.images = Some(images);
+        self
+    }
+
+    /// Set whether to shorten a prompt that exceeds the context window instead of failing
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.request.truncate = Some(truncate);
+        self
+    }
+
+    /// Set whether to drop the oldest tokens when the context window fills up instead of stopping
+    pub fn shift(mut self, shift: bool) -> Self {
+        self.request.shift = Some(shift);
+        self
+    }
+
+    /// Return the log probability of each generated token
+    pub fn logprobs(mut self, logprobs: bool) -> Self {
+        self.request.logprobs = Some(logprobs);
+        self
+    }
+
+    /// Return this many of the most likely tokens per position, from 0 to 20
+    ///
+    /// The server ignores the number unless log probabilities are on, so this turns them on.
+    pub fn top_logprobs(mut self, top_logprobs: u32) -> Self {
+        self.request.logprobs = Some(true);
+        self.request.top_logprobs = Some(top_logprobs);
         self
     }
 

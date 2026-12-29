@@ -24,19 +24,25 @@ impl GenerateStream {
     }
 
     /// Collect all responses into a single response
+    ///
+    /// Text, thinking and log probabilities are joined. Everything else comes from the final
+    /// response.
     pub async fn collect_response(mut self) -> Result<GenerateResponse> {
         let mut final_response = None;
         let mut full_text = String::new();
         let mut thinking = String::new();
+        let mut logprobs = Vec::new();
 
         while let Some(chunk) = self.next().await {
             let mut response = chunk?;
             full_text.push_str(&response.response);
             thinking.push_str(response.thinking.as_deref().unwrap_or_default());
+            logprobs.extend(response.logprobs.take().unwrap_or_default());
 
             if response.done {
                 response.response = full_text;
                 response.thinking = (!thinking.is_empty()).then_some(thinking);
+                response.logprobs = (!logprobs.is_empty()).then_some(logprobs);
                 final_response = Some(response);
                 break;
             }
@@ -71,12 +77,14 @@ impl ChatStream {
 
     /// Collect all responses into a single response
     ///
-    /// Content and thinking are joined and tool calls are gathered in the order they arrived, because models
-    /// usually send them before the final message. Everything else comes from the final message.
+    /// Content, thinking and log probabilities are joined. Tool calls are gathered in the order they
+    /// arrived, because models usually send them before the final message. Everything else comes
+    /// from the final response.
     pub async fn collect_response(mut self) -> Result<ChatResponse> {
         let mut final_response = None;
         let mut full_content = String::new();
         let mut thinking = String::new();
+        let mut logprobs = Vec::new();
         let mut tool_calls = Vec::new();
 
         while let Some(chunk) = self.next().await {
@@ -84,11 +92,13 @@ impl ChatStream {
             full_content.push_str(&response.message.content);
             thinking.push_str(response.message.thinking.as_deref().unwrap_or_default());
             tool_calls.extend(response.message.tool_calls.take().unwrap_or_default());
+            logprobs.extend(response.logprobs.take().unwrap_or_default());
 
             if response.done {
                 response.message.content = full_content;
                 response.message.thinking = (!thinking.is_empty()).then_some(thinking);
                 response.message.tool_calls = (!tool_calls.is_empty()).then_some(tool_calls);
+                response.logprobs = (!logprobs.is_empty()).then_some(logprobs);
                 final_response = Some(response);
                 break;
             }
@@ -252,6 +262,7 @@ mod tests {
             prompt_eval_duration: Some(200),
             eval_count: Some(10),
             eval_duration: Some(300),
+            ..Default::default()
         };
 
         let mock_stream = stream::iter(vec![Ok(response.clone())]);
@@ -306,6 +317,7 @@ mod tests {
             prompt_eval_duration: Some(300),
             eval_count: Some(20),
             eval_duration: Some(1000),
+            ..Default::default()
         };
 
         let mock_stream = stream::iter(vec![Ok(chunk1), Ok(chunk2), Ok(final_chunk.clone())]);
@@ -419,6 +431,7 @@ mod tests {
             prompt_eval_duration: Some(300),
             eval_count: Some(20),
             eval_duration: Some(1000),
+            ..Default::default()
         };
 
         let mock_stream = stream::iter(vec![Ok(response1), Ok(response2)]);

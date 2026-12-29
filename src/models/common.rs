@@ -30,6 +30,10 @@ pub struct Options {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top_p: Option<f64>,
 
+    /// Drops tokens less likely than this share of the most likely token's probability. (0.0 to 1.0)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_p: Option<f64>,
+
     /// Tail free sampling is used to reduce the impact of less probable tokens from the output. (0.1 to 1.0)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tfs_z: Option<f64>,
@@ -144,6 +148,12 @@ impl Options {
     /// Set top_p (0.1 to 1.0)
     pub fn top_p(mut self, top_p: f64) -> Self {
         self.top_p = Some(top_p);
+        self
+    }
+
+    /// Set min_p (0.0 to 1.0)
+    pub fn min_p(mut self, min_p: f64) -> Self {
+        self.min_p = Some(min_p);
         self
     }
 

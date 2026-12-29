@@ -63,6 +63,10 @@ pub struct EmbedRequest {
     /// Whether to truncate inputs that are too long
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncate: Option<bool>,
+
+    /// Number of dimensions to return, for models that support shorter embeddings
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<u32>,
 }
 
 impl EmbedRequest {
@@ -86,6 +90,12 @@ impl EmbedRequest {
     /// Set whether to truncate inputs
     pub fn truncate(mut self, truncate: bool) -> Self {
         self.truncate = Some(truncate);
+        self
+    }
+
+    /// Set the number of dimensions to return
+    pub fn dimensions(mut self, dimensions: u32) -> Self {
+        self.dimensions = Some(dimensions);
         self
     }
 

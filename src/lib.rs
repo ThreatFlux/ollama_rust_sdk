@@ -60,10 +60,11 @@ pub use jiff::Timestamp;
 // Re-export commonly used types
 pub use models::{
     chat::{ChatMessage, ChatRequest, ChatResponse, MessageRole},
-    common::{Options, ToolCall, ToolFunction},
+    common::{KeepAlive, Options, ResponseFormat, Think, Tool, ToolCall, ToolFunction},
     create::CreateModelRequest,
     embedding::{EmbedRequest, EmbedResponse},
     generation::{GenerateRequest, GenerateResponse},
+    logprobs::{Logprob, TokenLogprob},
     model_info::{ModelDetails, ModelInfo, ModelList},
 };
 
