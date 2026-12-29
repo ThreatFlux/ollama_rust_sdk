@@ -3,9 +3,9 @@
 use crate::{
     error::{OllamaError, Result},
     models::chat::{ChatRequest, ChatResponse},
+    streaming::ndjson::NdjsonStream,
     utils::http::HttpClient,
 };
-use futures_util::StreamExt;
 use std::sync::Arc;
 
 /// API implementation for chat completions
@@ -42,6 +42,9 @@ impl ChatApi {
 
     /// Send a chat completion request with streaming
     ///
+    /// The stream ends after the response whose `done` is true, or after its first error. A stream
+    /// that the server closes early ends with an error.
+    ///
     /// # Errors
     /// Returns an error if the HTTP request fails, the model is not found, or the server returns an error.
     pub async fn chat_stream(
@@ -54,37 +57,15 @@ impl ChatApi {
 
         if !response.status().is_success() {
             let status = response.status().as_u16();
+            let message = response.text().await.unwrap_or_default();
+
             return Err(match status {
                 404 => OllamaError::ModelNotFound(request.model),
-                _ => OllamaError::ServerError {
-                    status,
-                    message: "Stream request failed".to_string(),
-                },
+                _ => OllamaError::ServerError { status, message },
             });
         }
 
-        let stream = response.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                for line in text.lines() {
-                    let line = line.trim();
-                    if !line.is_empty() {
-                        match serde_json::from_str::<ChatResponse>(line) {
-                            Ok(response) => return Ok(response),
-                            Err(e) => {
-                                return Err(OllamaError::InvalidResponse(format!(
-                                    "Failed to parse chunk: {e} - Line: {line}"
-                                )));
-                            }
-                        }
-                    }
-                }
-                Err(OllamaError::InvalidResponse("Empty or invalid chunk".to_string()))
-            }
-            Err(e) => Err(OllamaError::StreamError(e.to_string())),
-        });
-
-        Ok(stream)
+        Ok(NdjsonStream::until(response.bytes_stream(), |response: &ChatResponse| response.done))
     }
 }
 

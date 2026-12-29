@@ -6,9 +6,9 @@ use crate::{
         CopyRequest, CreateRequest, DeleteRequest, ModelInfo, ModelList, PullRequest,
         RunningModels, ShowRequest,
     },
+    streaming::ndjson::NdjsonStream,
     utils::http::HttpClient,
 };
-use futures_util::StreamExt;
 use std::sync::Arc;
 
 /// API implementation for model management
@@ -97,27 +97,11 @@ impl ModelsApi {
         if !response.status().is_success() {
             return Err(OllamaError::ServerError {
                 status: response.status().as_u16(),
-                message: "Pull stream request failed".to_string(),
+                message: response.text().await.unwrap_or_default(),
             });
         }
 
-        let stream = response.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                for line in text.lines() {
-                    if !line.trim().is_empty() {
-                        match serde_json::from_str::<serde_json::Value>(line) {
-                            Ok(progress) => return Ok(progress),
-                            Err(e) => return Err(OllamaError::InvalidResponse(e.to_string())),
-                        }
-                    }
-                }
-                Err(OllamaError::InvalidResponse("Empty chunk".to_string()))
-            }
-            Err(e) => Err(OllamaError::StreamError(e.to_string())),
-        });
-
-        Ok(stream)
+        Ok(NdjsonStream::new(response.bytes_stream()))
     }
 
     /// Create a new model
@@ -164,27 +148,11 @@ impl ModelsApi {
         if !response.status().is_success() {
             return Err(OllamaError::ServerError {
                 status: response.status().as_u16(),
-                message: "Create stream request failed".to_string(),
+                message: response.text().await.unwrap_or_default(),
             });
         }
 
-        let stream = response.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                for line in text.lines() {
-                    if !line.trim().is_empty() {
-                        match serde_json::from_str::<serde_json::Value>(line) {
-                            Ok(progress) => return Ok(progress),
-                            Err(e) => return Err(OllamaError::InvalidResponse(e.to_string())),
-                        }
-                    }
-                }
-                Err(OllamaError::InvalidResponse("Empty chunk".to_string()))
-            }
-            Err(e) => Err(OllamaError::StreamError(e.to_string())),
-        });
-
-        Ok(stream)
+        Ok(NdjsonStream::new(response.bytes_stream()))
     }
 
     /// Copy a model
