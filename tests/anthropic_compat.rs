@@ -35,34 +35,35 @@ fn stream_of(events: &[Value]) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(body.concat(), "text/event-stream")
 }
 
-#[tokio::test]
-async fn a_reply_goes_back_with_its_tool_result() {
-    let content = json!([
+/// Content of a reply that calls a tool, with a block that the SDK doesn't know.
+fn reply_content() -> Value {
+    json!([
         {"type": "thinking", "thinking": "I need the weather."},
         {"type": "text", "text": "Let me look."},
         {"type": "tool_use", "id": "call_1", "name": "get_weather", "input": {"city": "Oslo"}},
         {"type": "web_search_tool_result", "tool_use_id": "srv_1", "content": []}
-    ]);
+    ])
+}
+
+#[tokio::test]
+async fn a_message_sends_its_controls_and_reads_every_block() {
     let schema = json!({"type": "object", "properties": {"city": {"type": "string"}}});
-    let tool = serde_json::from_value(json!({
+    let tool = json!({
         "type": "function",
         "function": {"name": "get_weather", "description": "Get it", "parameters": schema}
-    }))
-    .unwrap();
+    });
     let (_server, client) = server(
         json!({
             "model": "gemma4", "max_tokens": 1024, "stream": false, "system": "Be brief.",
             "messages": [{"role": "user", "content": "Weather in Oslo?"}],
             "temperature": 0.5, "top_p": 0.75, "top_k": 40, "stop_sequences": ["END"],
-            "tools": [{
-                "name": "get_weather", "description": "Get it", "input_schema": schema
-            }],
+            "tools": [{"name": "get_weather", "description": "Get it", "input_schema": schema}],
             "thinking": {"type": "enabled"}, "output_config": {"effort": "high"},
             "metadata": {"trace": "1"}
         }),
         ResponseTemplate::new(200).set_body_json(json!({
             "id": "msg_1", "type": "message", "role": "assistant", "model": "gemma4",
-            "content": content, "stop_reason": "tool_use",
+            "content": reply_content(), "stop_reason": "tool_use",
             "usage": {"input_tokens": 12, "cache_read_input_tokens": 3, "output_tokens": 8}
         })),
     )
@@ -74,7 +75,7 @@ async fn a_reply_goes_back_with_its_tool_result() {
         .top_p(0.75)
         .top_k(40)
         .stop_sequence("END")
-        .tool(&tool)
+        .tool(&serde_json::from_value(tool).unwrap())
         .thinking(Thinking::Enabled)
         .effort("high")
         .extra("metadata", json!({"trace": "1"}));
@@ -82,23 +83,28 @@ async fn a_reply_goes_back_with_its_tool_result() {
     assert_eq!(reply.text(), "Let me look.");
     assert_eq!(reply.stop_reason.as_deref(), Some("tool_use"));
     assert_eq!(reply.usage.cache_read_input_tokens, Some(3));
-    let ContentBlock::ToolUse { id, input, .. } = &reply.content[2] else {
-        panic!("the third block must be the call");
-    };
-    assert_eq!(input["city"], "Oslo");
+    assert!(matches!(
+        &reply.content[2],
+        ContentBlock::ToolUse { id, input, .. } if id == "call_1" && input["city"] == "Oslo"
+    ));
+    assert_eq!(serde_json::to_value(&reply.content).unwrap(), reply_content());
+}
 
+#[test]
+fn a_reply_goes_back_with_tool_results() {
+    let reply: Vec<ContentBlock> = serde_json::from_value(reply_content()).unwrap();
     let results = vec![
-        ContentBlock::tool_result(id, "4 degrees"),
-        ContentBlock::tool_error(id, vec![ContentBlock::text("offline")]),
+        ContentBlock::tool_result("call_1", "4 degrees"),
+        ContentBlock::tool_error("call_1", vec![ContentBlock::text("offline")]),
         ContentBlock::image_base64("image/png", "iVBO"),
     ];
     let request = MessagesRequest::new("gemma4", 1024)
-        .message(InputMessage::assistant(reply.content))
+        .message(InputMessage::assistant(reply))
         .message(InputMessage::user(results));
     assert_eq!(
         serde_json::to_value(request).unwrap()["messages"],
         json!([
-            {"role": "assistant", "content": content},
+            {"role": "assistant", "content": reply_content()},
             {"role": "user", "content": [
                 {"type": "tool_result", "tool_use_id": "call_1", "content": "4 degrees"},
                 {

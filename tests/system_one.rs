@@ -24,31 +24,35 @@ async fn server(request: &str, response: ResponseTemplate) -> (MockServer, Ollam
     (server, client)
 }
 
+/// Request with every question type, in an order that is not alphabetical.
+const QUESTIONS: &str = concat!(
+    r#"{"model":"nimble","state":{"ticket":"I was charged twice."},"questions":{"#,
+    r#""refund":{"type":"noul","instructions":"Is a refund requested?","#,
+    r#""criteria":{"false":"No refund","true":"A refund"}},"#,
+    r#""label":{"type":"choice","instructions":"Which label fits?","#,
+    r#""criteria":{"technical":"Software problems","billing":"Payments"}},"#,
+    r#""bare":{"type":"choice","instructions":"Which one?","criteria":{"b":null,"a":null}},"#,
+    r#""urgency":{"type":"score","instructions":"How urgent?","#,
+    r#""criteria":["Routine","Soon","Immediate"]}},"keep_alive":"10m"}"#,
+);
+
+/// Answers to [`QUESTIONS`].
+const ANSWERS: &str = concat!(
+    r#"{"model":"nimble","answers":{"#,
+    r#""refund":{"type":"noul","noul":0.9989},"#,
+    r#""label":{"type":"choice","choice":"billing","#,
+    r#""probabilities":{"technical":0.0125,"billing":0.9875},"confidence":0.8906},"#,
+    r#""bare":{"type":"choice","choice":"b","probabilities":{"b":0.6,"a":0.4},"confidence":0.03},"#,
+    r#""urgency":{"type":"score","score":0.8308,"#,
+    r#""legend":{"0":"Routine","1":"Soon","2":"Immediate"},"#,
+    r#""probabilities":{"0":0.3,"1":0.57,"2":0.13},"confidence":0.14}},"#,
+    r#""usage":{"input_tokens":174,"output_tokens":1},"prompt_eval_cached_count":12}"#,
+);
+
 #[tokio::test]
 async fn every_question_type_is_asked_and_answered_in_order() {
-    let request = concat!(
-        r#"{"model":"nimble","state":{"ticket":"I was charged twice."},"questions":{"#,
-        r#""refund":{"type":"noul","instructions":"Is a refund requested?","#,
-        r#""criteria":{"false":"No refund","true":"A refund"}},"#,
-        r#""label":{"type":"choice","instructions":"Which label fits?","#,
-        r#""criteria":{"technical":"Software problems","billing":"Payments"}},"#,
-        r#""bare":{"type":"choice","instructions":"Which one?","criteria":{"b":null,"a":null}},"#,
-        r#""urgency":{"type":"score","instructions":"How urgent?","#,
-        r#""criteria":["Routine","Soon","Immediate"]}},"keep_alive":"10m"}"#,
-    );
-    let response = concat!(
-        r#"{"model":"nimble","answers":{"#,
-        r#""refund":{"type":"noul","noul":0.9989},"#,
-        r#""label":{"type":"choice","choice":"billing","#,
-        r#""probabilities":{"technical":0.0125,"billing":0.9875},"confidence":0.8906},"#,
-        r#""bare":{"type":"choice","choice":"b","probabilities":{"b":0.6,"a":0.4},"confidence":0.03},"#,
-        r#""urgency":{"type":"score","score":0.8308,"#,
-        r#""legend":{"0":"Routine","1":"Soon","2":"Immediate"},"#,
-        r#""probabilities":{"0":0.3,"1":0.57,"2":0.13},"confidence":0.14}},"#,
-        r#""usage":{"input_tokens":174,"output_tokens":1},"prompt_eval_cached_count":12}"#,
-    );
     let (_server, client) =
-        server(request, ResponseTemplate::new(200).set_body_string(response)).await;
+        server(QUESTIONS, ResponseTemplate::new(200).set_body_string(ANSWERS)).await;
 
     let request = SystemOneRequest::new("nimble", json!({"ticket": "I was charged twice."}))
         .question(

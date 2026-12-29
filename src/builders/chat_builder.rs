@@ -219,6 +219,28 @@ mod tests {
     }
 
     #[test]
+    fn current_controls_reach_the_request() {
+        let config = crate::config::ClientConfig::default();
+        let http_client = Arc::new(crate::utils::http::HttpClient::new(config).unwrap());
+        let builder = ChatBuilder::new(http_client)
+            .model("test")
+            .format(ResponseFormat::Json)
+            .think("high")
+            .keep_alive(KeepAlive::Forever)
+            .truncate(false)
+            .shift(false)
+            .top_logprobs(3);
+
+        let mut request = serde_json::to_value(&builder.request).unwrap();
+        request.as_object_mut().unwrap().retain(|name, _| name != "messages" && name != "stream");
+        let expected = json!({
+            "model": "test", "format": "json", "think": "high", "keep_alive": -1,
+            "truncate": false, "shift": false, "logprobs": true, "top_logprobs": 3
+        });
+        assert_eq!(request, expected);
+    }
+
+    #[test]
     fn test_chat_builder_with_tools() {
         let config = crate::config::ClientConfig::default();
         let http_client = Arc::new(crate::utils::http::HttpClient::new(config).unwrap());

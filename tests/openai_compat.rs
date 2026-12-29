@@ -7,8 +7,9 @@ use ollama_rust_sdk::{
         common::{KeepAlive, ResponseFormat},
         openai::{
             ChatCompletionMessage, ChatCompletionRequest, CompletionRequest, ContentPart,
-            EmbeddingsRequest, ResponsesInputItem, ResponsesRequest,
+            EmbeddingsRequest,
         },
+        responses::{ResponsesInputItem, ResponsesRequest},
     },
 };
 use serde_json::{Value, json};
@@ -50,103 +51,96 @@ fn weather_tool() -> ollama_rust_sdk::models::common::Tool {
     .unwrap()
 }
 
-#[tokio::test]
-async fn chat_completion_replays_a_tool_call() {
-    let call = json!({
-        "id": "call_1",
-        "index": 0,
-        "type": "function",
-        "function": {"name": "get_weather", "arguments": "{\"city\":\"Oslo\"}"}
-    });
-    let tool = serde_json::to_value(weather_tool()).unwrap();
-    let first = post(
-        "/v1/chat/completions",
-        json!({
-            "model": "gemma4",
-            "messages": [{"role": "user", "content": "Weather in Oslo?"}],
-            "stream": false,
-            "max_completion_tokens": 100,
-            "temperature": 0.5,
-            "tools": [tool],
-            "reasoning_effort": "low",
-            "keep_alive": -1,
-            "store": false
-        }),
-        ResponseTemplate::new(200).set_body_json(json!({
-            "id": "chatcmpl-1",
-            "object": "chat.completion",
-            "created": 1_798_000_000,
-            "model": "gemma4",
-            "system_fingerprint": "fp_ollama",
-            "choices": [{
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": "",
-                    "reasoning": "I need the weather.",
-                    "tool_calls": [call]
-                },
-                "finish_reason": "tool_calls"
-            }],
-            "usage": {
-                "prompt_tokens": 20,
-                "completion_tokens": 9,
-                "total_tokens": 29,
-                "prompt_tokens_details": {"cached_tokens": 4}
-            }
-        })),
-    )
-    .await;
-    let request = ChatCompletionRequest::new("gemma4")
-        .message(ChatCompletionMessage::user("Weather in Oslo?"))
-        .max_completion_tokens(100)
-        .temperature(0.5)
-        .tools(vec![weather_tool()])
-        .reasoning_effort("low")
-        .keep_alive(KeepAlive::Forever)
-        .extra("store", false);
-    let completion = first.client.openai().chat_completion(request).await.unwrap();
-    assert_eq!(completion.choices[0].finish_reason.as_deref(), Some("tool_calls"));
-    let usage = completion.usage.clone().unwrap();
-    assert_eq!(usage.prompt_tokens_details.unwrap().cached_tokens, 4);
-    let message = completion.message().unwrap().clone();
-    let arguments: Value = message.tool_calls[0].function.parse_arguments().unwrap();
-    assert_eq!(arguments, json!({"city": "Oslo"}));
+/// Message in which the model calls the weather tool.
+fn tool_call_message() -> Value {
+    json!({
+        "role": "assistant",
+        "content": "",
+        "reasoning": "I need the weather.",
+        "tool_calls": [{
+            "id": "call_1",
+            "index": 0,
+            "type": "function",
+            "function": {"name": "get_weather", "arguments": "{\"city\":\"Oslo\"}"}
+        }]
+    })
+}
 
-    let second = post(
+fn chat_completion(message: &Value, finish_reason: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "id": "chatcmpl-1", "object": "chat.completion", "created": 1_798_000_000,
+        "model": "gemma4", "system_fingerprint": "fp_ollama",
+        "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+        "usage": {
+            "prompt_tokens": 20, "completion_tokens": 9, "total_tokens": 29,
+            "prompt_tokens_details": {"cached_tokens": 4}
+        }
+    }))
+}
+
+#[tokio::test]
+async fn chat_completion_sends_its_controls_and_reads_a_tool_call() {
+    let server = post(
         "/v1/chat/completions",
         json!({
             "model": "gemma4",
             "messages": [
-                {
-                    "role": "assistant",
-                    "content": "",
-                    "reasoning": "I need the weather.",
-                    "tool_calls": [call]
-                },
+                {"role": "system", "content": "Be brief."},
+                {"role": "user", "content": "Weather in Oslo?"}
+            ],
+            "stream": false, "max_completion_tokens": 100, "temperature": 0.5, "top_p": 0.75,
+            "frequency_penalty": 0.5, "presence_penalty": 0.25, "reasoning_effort": "low",
+            "keep_alive": -1, "store": false,
+            "tools": [serde_json::to_value(weather_tool()).unwrap()]
+        }),
+        chat_completion(&tool_call_message(), "tool_calls"),
+    )
+    .await;
+    let request = ChatCompletionRequest::new("gemma4")
+        .message(ChatCompletionMessage::system("Be brief."))
+        .message(ChatCompletionMessage::user("Weather in Oslo?"))
+        .max_completion_tokens(100)
+        .temperature(0.5)
+        .top_p(0.75)
+        .frequency_penalty(0.5)
+        .presence_penalty(0.25)
+        .tools(vec![weather_tool()])
+        .reasoning_effort("low")
+        .keep_alive(KeepAlive::Forever)
+        .extra("store", false);
+    let completion = server.client.openai().chat_completion(request).await.unwrap();
+    assert_eq!(completion.choices[0].finish_reason.as_deref(), Some("tool_calls"));
+    let call = &completion.message().unwrap().tool_calls[0];
+    let arguments: Value = call.function.parse_arguments().unwrap();
+    assert_eq!(arguments, json!({"city": "Oslo"}));
+    let usage = completion.usage.unwrap();
+    assert_eq!(usage.prompt_tokens_details.unwrap().cached_tokens, 4);
+}
+
+#[tokio::test]
+async fn a_tool_call_goes_back_with_its_result() {
+    let server = post(
+        "/v1/chat/completions",
+        json!({
+            "model": "gemma4",
+            "messages": [
+                tool_call_message(),
                 {"role": "tool", "content": "4 degrees", "tool_call_id": "call_1"}
             ],
             "stream": false
         }),
-        ResponseTemplate::new(200).set_body_json(json!({
-            "id": "chatcmpl-2", "object": "chat.completion", "created": 1, "model": "gemma4",
-            "choices": [{
-                "index": 0,
-                "message": {"role": "assistant", "content": "It is 4 degrees."},
-                "finish_reason": "stop"
-            }]
-        })),
+        chat_completion(&json!({"role": "assistant", "content": "It is 4 degrees."}), "stop"),
     )
     .await;
     let request = ChatCompletionRequest::new("gemma4")
-        .message(message)
+        .message(serde_json::from_value(tool_call_message()).unwrap())
         .message(ChatCompletionMessage::tool("call_1", "4 degrees"));
-    let completion = second.client.openai().chat_completion(request).await.unwrap();
+    let completion = server.client.openai().chat_completion(request).await.unwrap();
     assert_eq!(completion.message().unwrap().text(), Some("It is 4 degrees."));
 }
 
-#[tokio::test]
-async fn chat_completion_streams_text_and_usage() {
+/// Streamed chat completion with reasoning, two pieces of text and the usage.
+fn chat_stream() -> String {
     let chunk = |delta: Value, finish: Value| {
         format!(
             "data: {}\n\n",
@@ -157,7 +151,7 @@ async fn chat_completion_streams_text_and_usage() {
             })
         )
     };
-    let body = [
+    [
         chunk(json!({"role": "assistant", "content": "", "reasoning": "Hm."}), Value::Null),
         chunk(json!({"role": "assistant", "content": "Hel"}), Value::Null),
         chunk(json!({"content": "lo"}), json!("stop")),
@@ -167,7 +161,11 @@ async fn chat_completion_streams_text_and_usage() {
             .to_string(),
         "data: [DONE]\n\n".to_string(),
     ]
-    .concat();
+    .concat()
+}
+
+#[tokio::test]
+async fn chat_completion_streams_text_and_usage() {
     let server = post(
         "/v1/chat/completions",
         json!({
@@ -183,7 +181,7 @@ async fn chat_completion_streams_text_and_usage() {
                 "type": "json_schema", "json_schema": {"schema": {"type": "object"}}
             }
         }),
-        events(body),
+        events(chat_stream()),
     )
     .await;
     let message = ChatCompletionMessage::new(

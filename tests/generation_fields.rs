@@ -20,6 +20,34 @@ async fn server(endpoint: &str, request: Value, body: String) -> (MockServer, Ol
     (server, client)
 }
 
+/// Reply with every current field.
+fn generated() -> Value {
+    json!({
+        "model": "codellama:code",
+        "created_at": "2025-10-17T23:14:07.414671Z",
+        "response": "Hello",
+        "thinking": "A greeting.",
+        "done": true,
+        "done_reason": "length",
+        "total_duration": 174_560_334,
+        "load_duration": 101_397_084,
+        "prompt_eval_count": 11,
+        "prompt_eval_cached_count": 8,
+        "prompt_eval_duration": 1_000_000_000,
+        "eval_count": 18,
+        "eval_duration": 52_479_709,
+        "logprobs": [{
+            "token": "Hello",
+            "logprob": -0.25,
+            "bytes": [72, 101, 108, 108, 111],
+            "top_logprobs": [
+                {"token": "Hello", "logprob": -0.25, "bytes": [72, 101, 108, 108, 111]},
+                {"token": "Hi", "logprob": -1.5}
+            ]
+        }]
+    })
+}
+
 #[tokio::test]
 async fn generate_sends_the_current_controls_and_reads_the_metadata() {
     let (_server, client) = server(
@@ -38,31 +66,7 @@ async fn generate_sends_the_current_controls_and_reads_the_metadata() {
             "top_logprobs": 2,
             "options": {"min_p": 0.05}
         }),
-        json!({
-            "model": "codellama:code",
-            "created_at": "2025-10-17T23:14:07.414671Z",
-            "response": "Hello",
-            "thinking": "A greeting.",
-            "done": true,
-            "done_reason": "length",
-            "total_duration": 174_560_334,
-            "load_duration": 101_397_084,
-            "prompt_eval_count": 11,
-            "prompt_eval_cached_count": 8,
-            "prompt_eval_duration": 1_000_000_000,
-            "eval_count": 18,
-            "eval_duration": 52_479_709,
-            "logprobs": [{
-                "token": "Hello",
-                "logprob": -0.25,
-                "bytes": [72, 101, 108, 108, 111],
-                "top_logprobs": [
-                    {"token": "Hello", "logprob": -0.25, "bytes": [72, 101, 108, 108, 111]},
-                    {"token": "Hi", "logprob": -1.5}
-                ]
-            }]
-        })
-        .to_string(),
+        generated().to_string(),
     )
     .await;
 

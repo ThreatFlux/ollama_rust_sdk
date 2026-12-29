@@ -2,10 +2,12 @@
 
 use crate::{
     error::{OllamaError, Result},
-    models::openai::{
-        ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, CompatibleModel,
-        CompatibleModelList, Completion, CompletionRequest, EmbeddingList, EmbeddingsRequest,
-        ResponsesEvent, ResponsesRequest, ResponsesResponse,
+    models::{
+        openai::{
+            ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, CompatibleModel,
+            CompatibleModelList, Completion, CompletionRequest, EmbeddingList, EmbeddingsRequest,
+        },
+        responses::{ResponsesEvent, ResponsesRequest, ResponsesResponse},
     },
     streaming::sse::{End, EventStream},
     utils::http::{HttpClient, expect_success, read_json},

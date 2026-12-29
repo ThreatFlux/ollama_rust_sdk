@@ -10,9 +10,8 @@ use ollama_rust_sdk::{
     models::{
         anthropic::{InputMessage, MessagesRequest},
         common::{KeepAlive, ResponseFormat},
-        openai::{
-            ChatCompletionMessage, ChatCompletionRequest, CompletionRequest, ResponsesRequest,
-        },
+        openai::{ChatCompletionMessage, ChatCompletionRequest, CompletionRequest},
+        responses::ResponsesRequest,
     },
 };
 use serde_json::{Value, json};

@@ -12,5 +12,6 @@ pub mod model_info;
 pub mod openai;
 pub mod options;
 pub mod ordered;
+pub mod responses;
 pub mod system_one;
 pub mod web;
