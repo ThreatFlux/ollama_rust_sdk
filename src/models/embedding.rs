@@ -208,7 +208,8 @@ pub struct LegacyEmbeddingResponse {
     /// Generated embedding
     pub embedding: Vec<f64>,
 
-    /// The model used
+    /// The model used, which is empty because the server doesn't send it
+    #[serde(default)]
     pub model: String,
 
     /// Total duration
@@ -270,5 +271,13 @@ mod tests {
         let b = vec![3.0, 4.0];
 
         assert_eq!(EmbedResponse::euclidean_distance(&a, &b), Some(5.0));
+    }
+
+    #[test]
+    fn legacy_replies_hold_only_an_embedding() {
+        let response: LegacyEmbeddingResponse =
+            serde_json::from_str(r#"{"embedding":[0.56,0.12,-0.33]}"#).unwrap();
+        assert_eq!(response.embedding, [0.56, 0.12, -0.33]);
+        assert_eq!(response.model, "");
     }
 }

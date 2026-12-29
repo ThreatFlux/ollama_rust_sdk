@@ -11,7 +11,7 @@ use crate::{
         model_info::{ModelInfo, ModelList, PushRequest, RunningModels, ShowRequest},
     },
     streaming::progress::{ProgressStream, ProgressUpdate},
-    utils::http::HttpClient,
+    utils::http::{HttpClient, read_json},
 };
 use serde_json::Value;
 use std::{env, sync::Arc, time::Duration};
@@ -91,10 +91,7 @@ impl OllamaClient {
 
     /// Get the Ollama server version
     pub async fn version(&self) -> Result<serde_json::Value> {
-        let response = self.http_client.get("api/version").await?;
-        let json: serde_json::Value =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
-        Ok(json)
+        read_json(self.http_client.get("api/version").await?).await
     }
 
     // Generation API methods
@@ -472,6 +469,22 @@ mod tests {
 
         assert!(result.is_err());
         assert!(matches!(result.unwrap_err(), OllamaError::InvalidResponse(_)));
+    }
+
+    #[tokio::test]
+    async fn test_version_reports_an_error_status() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/version"))
+            .respond_with(ResponseTemplate::new(401).set_body_string(r#"{"error":"unauthorized"}"#))
+            .mount(&mock_server)
+            .await;
+
+        let client = OllamaClient::new(mock_server.uri()).unwrap();
+        assert!(matches!(
+            client.version().await,
+            Err(OllamaError::ServerError { status: 401, .. })
+        ));
     }
 
     #[test]
