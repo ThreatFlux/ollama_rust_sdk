@@ -2,8 +2,8 @@
 
 use crate::{
     api::{
-        blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi, system_one::SystemOneApi,
-        web::WebApi,
+        blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi, openai::OpenAiApi,
+        system_one::SystemOneApi, web::WebApi,
     },
     builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder},
     config::{ClientConfig, OLLAMA_CLOUD_URL},
@@ -267,6 +267,29 @@ impl OllamaClient {
     /// List currently running models
     pub async fn list_running_models(&self) -> Result<RunningModels> {
         ModelsApi::list_running_models(&self.http_client).await
+    }
+
+    // Compatible API methods
+
+    /// Use the OpenAI-compatible endpoints
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient,
+    ///     models::openai::{ChatCompletionMessage, ChatCompletionRequest},
+    /// };
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = ChatCompletionRequest::new("gemma4")
+    ///     .message(ChatCompletionMessage::user("Say hello in one sentence."));
+    /// let completion = client.openai().chat_completion(request).await?;
+    /// println!("{}", completion.message().and_then(|message| message.text()).unwrap_or_default());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn openai(&self) -> OpenAiApi {
+        OpenAiApi::new(self.http_client.clone())
     }
 
     // Decision API methods

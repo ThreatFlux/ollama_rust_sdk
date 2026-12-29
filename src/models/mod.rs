@@ -7,6 +7,7 @@ pub mod embedding;
 pub mod generation;
 pub mod logprobs;
 pub mod model_info;
+pub mod openai;
 pub mod options;
 pub mod ordered;
 pub mod system_one;

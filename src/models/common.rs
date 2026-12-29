@@ -183,7 +183,7 @@ impl Options {
 }
 
 /// Tool function definition for function calling
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolFunction {
     /// Function name
     pub name: String,
@@ -196,7 +196,7 @@ pub struct ToolFunction {
 }
 
 /// Tool definition for function calling
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tool {
     /// Tool type (currently only "function" is supported)
     #[serde(rename = "type")]

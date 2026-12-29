@@ -1,0 +1,152 @@
+//! OpenAI-compatible API implementation
+
+use crate::{
+    error::{OllamaError, Result},
+    models::openai::{
+        ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, CompatibleModel,
+        CompatibleModelList, Completion, CompletionRequest, EmbeddingList, EmbeddingsRequest,
+        ResponsesEvent, ResponsesRequest, ResponsesResponse,
+    },
+    streaming::sse::EventStream,
+    utils::http::{HttpClient, expect_success, read_json},
+};
+use reqwest::Response;
+use serde::Serialize;
+use std::sync::Arc;
+
+/// Client for the OpenAI-compatible endpoints, from
+/// [`OllamaClient::openai`](crate::OllamaClient::openai)
+///
+/// Prefer the native endpoints for new code. These serve programs that already speak OpenAI's
+/// format, and Ollama supports only part of it.
+#[derive(Debug, Clone)]
+pub struct OpenAiApi {
+    http_client: Arc<HttpClient>,
+}
+
+impl OpenAiApi {
+    pub(crate) const fn new(http_client: Arc<HttpClient>) -> Self {
+        Self { http_client }
+    }
+
+    async fn post<T: Serialize + Sync>(&self, path: &str, request: &T) -> Result<Response> {
+        self.http_client.post(path).json(request).send().await
+    }
+
+    /// Complete a chat
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn chat_completion(
+        &self,
+        mut request: ChatCompletionRequest,
+    ) -> Result<ChatCompletion> {
+        request.stream = Some(false);
+        read_json(self.post("v1/chat/completions", &request).await?).await
+    }
+
+    /// Complete a chat, piece by piece
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn chat_completion_stream(
+        &self,
+        mut request: ChatCompletionRequest,
+    ) -> Result<EventStream<ChatCompletionChunk>> {
+        request.stream = Some(true);
+        let response = expect_success(self.post("v1/chat/completions", &request).await?).await?;
+        Ok(EventStream::new(response.bytes_stream(), |_| false))
+    }
+
+    /// Complete a text
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn completion(&self, mut request: CompletionRequest) -> Result<Completion> {
+        request.stream = Some(false);
+        read_json(self.post("v1/completions", &request).await?).await
+    }
+
+    /// Complete a text, piece by piece
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn completion_stream(
+        &self,
+        mut request: CompletionRequest,
+    ) -> Result<EventStream<Completion>> {
+        request.stream = Some(true);
+        let response = expect_success(self.post("v1/completions", &request).await?).await?;
+        Ok(EventStream::new(response.bytes_stream(), |_| false))
+    }
+
+    /// Embed one or more texts
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn embeddings(&self, request: &EmbeddingsRequest) -> Result<EmbeddingList> {
+        read_json(self.post("v1/embeddings", request).await?).await
+    }
+
+    /// List the models that the server offers
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn models(&self) -> Result<CompatibleModelList> {
+        read_json(self.http_client.get("v1/models").await?).await
+    }
+
+    /// Get one model
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn model(&self, name: &str) -> Result<CompatibleModel> {
+        read_json(self.http_client.get(&model_path(name)?).await?).await
+    }
+
+    /// Get a response
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn response(&self, mut request: ResponsesRequest) -> Result<ResponsesResponse> {
+        request.stream = Some(false);
+        read_json(self.post("v1/responses", &request).await?).await
+    }
+
+    /// Get a response, event by event
+    ///
+    /// A response that fails after the stream started ends it with a `response.failed` event.
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn response_stream(
+        &self,
+        mut request: ResponsesRequest,
+    ) -> Result<EventStream<ResponsesEvent>> {
+        request.stream = Some(true);
+        let response = expect_success(self.post("v1/responses", &request).await?).await?;
+        Ok(EventStream::new(response.bytes_stream(), ResponsesEvent::is_final))
+    }
+}
+
+/// Build a model's path, with its name encoded as one segment.
+fn model_path(name: &str) -> Result<String> {
+    if name.is_empty() {
+        return Err(OllamaError::InvalidModelName("the name is empty".to_string()));
+    }
+    let mut url = url::Url::parse("http://localhost/v1/models")?;
+    url.path_segments_mut().expect("an HTTP URL has segments").push(name);
+    Ok(url.path().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_names_stay_one_segment() {
+        assert_eq!(model_path("gemma4:31b").unwrap(), "/v1/models/gemma4:31b");
+        assert_eq!(model_path("example/mario?x").unwrap(), "/v1/models/example%2Fmario%3Fx");
+        assert!(model_path("").is_err());
+    }
+}
