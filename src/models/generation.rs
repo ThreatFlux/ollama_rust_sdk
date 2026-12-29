@@ -32,8 +32,8 @@ pub struct GenerateRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Options>,
 
-    /// Response format (json, text)
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Response format
+    #[serde(skip_serializing_if = "ResponseFormat::is_unset")]
     pub format: Option<ResponseFormat>,
 
     /// Use raw prompt without formatting

@@ -135,7 +135,7 @@ pub struct ChatRequest {
     pub options: Option<Options>,
 
     /// Response format
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "ResponseFormat::is_unset")]
     pub format: Option<ResponseFormat>,
 
     /// How long to keep the model loaded

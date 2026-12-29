@@ -113,7 +113,7 @@ impl ChatBuilder {
         self
     }
 
-    /// Set response format
+    /// Set response format, such as JSON that matches a schema
     pub fn format(mut self, format: ResponseFormat) -> Self {
         self.request.format = Some(format);
         self

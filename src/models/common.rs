@@ -321,15 +321,62 @@ pub struct Usage {
     pub total_tokens: u32,
 }
 
-/// Format types for responses
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Format of the generated output
+///
+/// ```
+/// use ollama_rust_sdk::models::common::ResponseFormat;
+/// use serde_json::json;
+///
+/// let format = ResponseFormat::Schema(json!({
+///     "type": "object",
+///     "properties": {"capital": {"type": "string"}},
+///     "required": ["capital"]
+/// }));
+/// # assert_eq!(serde_json::to_value(format).unwrap()["type"], "object");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ResponseFormat {
-    /// Default text format
+    /// Ordinary text, which requests select by sending no format
     #[default]
     Text,
-    /// JSON format
+    /// Any JSON value
     Json,
+    /// JSON that matches a JSON Schema object
+    Schema(Value),
+}
+
+impl ResponseFormat {
+    /// Whether a request should leave its format out
+    ///
+    /// The server knows no name for ordinary text and refuses the string "text".
+    #[allow(clippy::ref_option)] // serde passes a reference to the field
+    pub(crate) fn is_unset(format: &Option<Self>) -> bool {
+        matches!(format, None | Some(Self::Text))
+    }
+}
+
+impl Serialize for ResponseFormat {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Text => serializer.serialize_str("text"),
+            Self::Json => serializer.serialize_str("json"),
+            Self::Schema(schema) => schema.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ResponseFormat {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::String(name) if name == "json" => Ok(Self::Json),
+            Value::String(name) if name.is_empty() || name == "text" => Ok(Self::Text),
+            schema @ Value::Object(_) => Ok(Self::Schema(schema)),
+            _ => {
+                Err(serde::de::Error::custom("expected \"text\", \"json\" or a JSON Schema object"))
+            }
+        }
+    }
 }
 
 /// How long the server keeps a model loaded after a request
@@ -444,6 +491,37 @@ mod tests {
             KeepAlive::Seconds(s) => assert_eq!(s, 300),
             _ => panic!("Expected Seconds variant"),
         }
+    }
+
+    #[test]
+    fn response_formats_round_trip() {
+        let schema = serde_json::json!({"type": "array", "items": {"type": "integer"}});
+        for (format, wire) in [
+            (ResponseFormat::Text, serde_json::json!("text")),
+            (ResponseFormat::Json, serde_json::json!("json")),
+            (ResponseFormat::Schema(schema.clone()), schema),
+        ] {
+            assert_eq!(serde_json::to_value(&format).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<ResponseFormat>(wire).unwrap(), format);
+        }
+        assert!(serde_json::from_str::<ResponseFormat>("\"yaml\"").is_err());
+    }
+
+    #[test]
+    fn requests_send_a_schema_as_an_object_and_leave_text_out() {
+        use crate::models::{chat::ChatRequest, generation::GenerateRequest};
+
+        let wire = |format: ResponseFormat| {
+            let chat = ChatRequest { format: Some(format.clone()), ..ChatRequest::new("gemma4") };
+            let generate = GenerateRequest::new("gemma4", "Hi").format(format);
+            let chat = serde_json::to_value(chat).unwrap().get("format").cloned();
+            assert_eq!(serde_json::to_value(generate).unwrap().get("format").cloned(), chat);
+            chat
+        };
+        let schema = serde_json::json!({"type": "object"});
+        assert_eq!(wire(ResponseFormat::Schema(schema.clone())), Some(schema));
+        assert_eq!(wire(ResponseFormat::Json), Some(serde_json::json!("json")));
+        assert_eq!(wire(ResponseFormat::Text), None);
     }
 
     #[test]
