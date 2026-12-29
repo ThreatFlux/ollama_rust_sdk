@@ -116,6 +116,27 @@ async fn create_reports_refusals_before_and_during_the_stream() {
 }
 
 #[tokio::test]
+async fn waiting_for_a_creation_outlasts_the_pull_of_its_source() {
+    // The server pulls a missing source model first and reports that pull's success too.
+    let pulled = "{\"status\":\"pulling manifest\"}\n{\"status\":\"success\"}\n";
+    for (rest, succeeds) in [
+        (CREATE_STREAM, true),
+        ("{\"error\":\"disk full\"}\n", false),
+        ("{\"status\":\"creating system layer\"}\n", false),
+    ] {
+        let (_server, client) = server(
+            "/api/create",
+            json!({"model": "mario", "from": "gemma4", "stream": true}),
+            ResponseTemplate::new(200).set_body_string(format!("{pulled}{rest}")),
+        )
+        .await;
+        let request = CreateModelRequest::new("mario").from_model("gemma4");
+        let outcome = client.create_stream(request).await.unwrap().wait().await;
+        assert_eq!(outcome.is_ok(), succeeds, "{rest}: {outcome:?}");
+    }
+}
+
+#[tokio::test]
 async fn push_reports_success_with_and_without_progress() {
     let (_server, client) = server(
         "/api/push",

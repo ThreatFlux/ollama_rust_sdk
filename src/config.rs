@@ -37,10 +37,22 @@ impl fmt::Debug for RedactedHeaders<'_> {
     }
 }
 
+/// The URL without the password that its authority may hold.
+fn redacted_url(url: &str) -> String {
+    match Url::parse(url) {
+        Ok(mut parsed) if parsed.password().is_some() => {
+            // This fails only for URLs that can't hold a password.
+            let _ = parsed.set_password(Some("redacted"));
+            parsed.into()
+        }
+        _ => url.to_string(),
+    }
+}
+
 impl fmt::Debug for ClientConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ClientConfig")
-            .field("base_url", &self.base_url.as_str())
+            .field("base_url", &redacted_url(self.base_url.as_str()))
             .field("timeout", &self.timeout)
             .field("user_agent", &self.user_agent)
             .field("max_retries", &self.max_retries)
@@ -106,7 +118,7 @@ pub struct ClientConfigBuilder {
 impl fmt::Debug for ClientConfigBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ClientConfigBuilder")
-            .field("base_url", &self.base_url)
+            .field("base_url", &self.base_url.as_deref().map(redacted_url))
             .field("timeout", &self.timeout)
             .field("user_agent", &self.user_agent)
             .field("max_retries", &self.max_retries)
@@ -225,7 +237,10 @@ mod tests {
 
     #[test]
     fn debug_output_hides_header_values() {
-        let builder = ClientConfig::builder().api_key("sentinel-key").header("X-Tenant", "hidden");
+        let builder = ClientConfig::builder()
+            .base_url("https://user:hidden@ollama.example.com")
+            .api_key("sentinel-key")
+            .header("X-Tenant", "hidden");
         let builder_debug = format!("{builder:?}");
         let config = builder.build().unwrap();
         assert_eq!(config.headers["Authorization"], "Bearer sentinel-key");

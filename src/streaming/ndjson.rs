@@ -17,24 +17,35 @@ use std::{
 /// The stream ends after its first error, because nothing after a damaged record can be trusted.
 pub(crate) struct NdjsonStream<S, T> {
     lines: Lines<S>,
-    /// Recognizes the record that completes the stream, for endpoints that send one.
-    is_final: Option<fn(&T) -> bool>,
+    /// Recognizes the record that completes the stream.
+    is_final: fn(&T) -> bool,
+    /// Whether records may follow one that matches.
+    may_continue: bool,
+    /// Whether the latest record matched.
+    complete: bool,
     finished: bool,
     record: PhantomData<fn() -> T>,
 }
 
 impl<S, T> NdjsonStream<S, T> {
-    /// Decode records until the body ends.
-    pub(crate) fn new(body: S) -> Self {
-        Self { lines: Lines::new(body), is_final: None, finished: false, record: PhantomData }
-    }
-
-    /// Decode records, reporting a body that ends before a record matches `is_final`.
+    /// Decode records up to the first one that matches `is_final`, and report a body without one.
     ///
     /// Ollama can close a stream without an error object, so a missing final record is the only
     /// sign that the output was cut off.
     pub(crate) fn until(body: S, is_final: fn(&T) -> bool) -> Self {
-        Self { is_final: Some(is_final), ..Self::new(body) }
+        Self {
+            lines: Lines::new(body),
+            is_final,
+            may_continue: false,
+            complete: false,
+            finished: false,
+            record: PhantomData,
+        }
+    }
+
+    /// Decode records until the body ends, and report a last one that doesn't match `is_final`.
+    pub(crate) fn ending_with(body: S, is_final: fn(&T) -> bool) -> Self {
+        Self { may_continue: true, ..Self::until(body, is_final) }
     }
 }
 
@@ -59,18 +70,15 @@ where
                 Some(Err(error)) => Err(error),
                 None => {
                     this.finished = true;
-                    return Poll::Ready(this.is_final.map(|_| {
+                    return Poll::Ready((!this.complete).then(|| {
                         Err(OllamaError::StreamError(
                             "Stream ended before the final record".to_string(),
                         ))
                     }));
                 }
             };
-            this.finished = match (&item, this.is_final) {
-                (Ok(record), Some(is_final)) => is_final(record),
-                (Ok(_), None) => false,
-                (Err(_), _) => true,
-            };
+            this.complete = item.as_ref().is_ok_and(this.is_final);
+            this.finished = item.is_err() || (this.complete && !this.may_continue);
             return Poll::Ready(Some(item));
         }
     }
@@ -122,7 +130,8 @@ mod tests {
     }
 
     async fn values(chunks: &[&[u8]]) -> Vec<Result<Value>> {
-        NdjsonStream::new(body(chunks)).collect().await
+        // Any last record will do, so that these tests see only the framing.
+        NdjsonStream::ending_with(body(chunks), |_| true).collect().await
     }
 
     #[tokio::test]
@@ -173,6 +182,25 @@ mod tests {
             NdjsonStream::until(body(&[b"{\"done\":false}\n"]), is_final).collect().await;
         assert_eq!(truncated.len(), 2);
         assert!(matches!(truncated[1], Err(OllamaError::StreamError(_))));
+    }
+
+    #[tokio::test]
+    async fn only_the_last_record_completes_a_stream_that_may_continue() {
+        let is_final = |record: &Value| record["status"] == "success";
+        for (text, records, complete) in [
+            (
+                "{\"status\":\"success\"}\n{\"status\":\"writing\"}\n{\"status\":\"success\"}\n",
+                3,
+                true,
+            ),
+            ("{\"status\":\"success\"}\n{\"status\":\"writing\"}\n", 2, false),
+            ("", 0, false),
+        ] {
+            let items: Vec<_> =
+                NdjsonStream::ending_with(body(&[text.as_bytes()]), is_final).collect().await;
+            assert_eq!(items.iter().filter(|item| item.is_ok()).count(), records, "{text}");
+            assert_eq!(items.len(), records + usize::from(!complete), "{text}");
+        }
     }
 
     #[test]

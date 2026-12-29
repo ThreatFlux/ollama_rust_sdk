@@ -1,6 +1,6 @@
 //! Progress of model creation and publishing
 
-use super::ndjson::error_message;
+use super::ndjson::{NdjsonStream, error_message};
 use crate::{
     error::{OllamaError, Result},
     utils::http::expect_success,
@@ -16,7 +16,7 @@ use std::{
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ProgressUpdate {
-    /// Human-readable status, which is `success` when the whole operation is done
+    /// Human-readable status, which is `success` at the end
     #[serde(default)]
     pub status: String,
 
@@ -34,9 +34,9 @@ pub struct ProgressUpdate {
 }
 
 impl ProgressUpdate {
-    /// Whether the whole operation succeeded
+    /// Whether this update reports success
     ///
-    /// A layer whose `completed` equals its `total` is done, but the operation may not be.
+    /// Only the last update of a [`ProgressStream`] speaks for the whole operation. A layer whose `completed` equals its `total` is done, but the operation may not be.
     pub fn is_success(&self) -> bool {
         self.status == "success"
     }
@@ -75,28 +75,29 @@ impl ProgressUpdate {
 
 /// Status updates of a model operation, as they arrive
 ///
+/// The stream ends with an error unless the last update reports success. Follow it to its end, since
+/// creating a model from one that the server has to pull first also reports the pull's success.
 /// Dropping the stream closes the request, which cancels the operation on the server.
 pub struct ProgressStream {
     inner: Pin<Box<dyn Stream<Item = Result<ProgressUpdate>> + Send>>,
 }
 
 impl ProgressStream {
-    pub(crate) fn new(stream: impl Stream<Item = Result<ProgressUpdate>> + Send + 'static) -> Self {
-        Self { inner: Box::pin(stream) }
+    pub(crate) fn new(response: reqwest::Response) -> Self {
+        let updates =
+            NdjsonStream::ending_with(response.bytes_stream(), ProgressUpdate::is_success);
+        Self { inner: Box::pin(updates) }
     }
 
     /// Wait for the operation to succeed
     ///
     /// # Errors
-    /// Returns the first error of the stream, or a `StreamError` if it ends without a `success`
-    /// status.
+    /// Returns the first error of the stream.
     pub async fn wait(mut self) -> Result<()> {
         while let Some(update) = self.next().await {
-            if update?.is_success() {
-                return Ok(());
-            }
+            update?;
         }
-        Err(OllamaError::StreamError("Stream ended before the operation succeeded".to_string()))
+        Ok(())
     }
 }
 
@@ -111,7 +112,6 @@ impl Stream for ProgressStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures_util::stream;
 
     fn update(json: &str) -> ProgressUpdate {
         serde_json::from_str(json).unwrap()
@@ -126,17 +126,5 @@ mod tests {
         assert_eq!(update(r#"{"status":"pushing","total":8}"#).percentage(), Some(0.0));
         assert_eq!(update(r#"{"status":"success"}"#).percentage(), None);
         assert!(update(r#"{"status":"success"}"#).is_success());
-    }
-
-    #[tokio::test]
-    async fn waiting_needs_the_success_status() {
-        let parsing = || Ok(update(r#"{"status":"parsing GGUF"}"#));
-        let success = || Ok(update(r#"{"status":"success"}"#));
-
-        assert!(ProgressStream::new(stream::iter([parsing(), success()])).wait().await.is_ok());
-        assert!(matches!(
-            ProgressStream::new(stream::iter([parsing()])).wait().await,
-            Err(OllamaError::StreamError(_))
-        ));
     }
 }

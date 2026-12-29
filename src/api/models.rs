@@ -107,7 +107,7 @@ impl ModelsApi {
             });
         }
 
-        Ok(NdjsonStream::new(response.bytes_stream()))
+        Ok(NdjsonStream::ending_with(response.bytes_stream(), reports_success))
     }
 
     /// Create a model from an existing model or from uploaded files, without progress updates
@@ -134,7 +134,7 @@ impl ModelsApi {
         request.stream = Some(true);
         let response = http_client.post("api/create").json(&request).send().await?;
         let response = expect_success(response).await?;
-        Ok(ProgressStream::new(NdjsonStream::new(response.bytes_stream())))
+        Ok(ProgressStream::new(response))
     }
 
     /// Create a new model from a Modelfile, which current servers refuse
@@ -195,7 +195,7 @@ impl ModelsApi {
             });
         }
 
-        Ok(NdjsonStream::new(response.bytes_stream()))
+        Ok(NdjsonStream::ending_with(response.bytes_stream(), reports_success))
     }
 
     /// Publish a model to its registry, without progress updates
@@ -221,7 +221,7 @@ impl ModelsApi {
         request.stream = Some(true);
         let response = http_client.post("api/push").json(&request).send().await?;
         let response = expect_success(response).await?;
-        Ok(ProgressStream::new(NdjsonStream::new(response.bytes_stream())))
+        Ok(ProgressStream::new(response))
     }
 
     /// Copy a model
@@ -285,6 +285,11 @@ impl ModelsApi {
 
         Ok(running_models)
     }
+}
+
+/// Whether an untyped progress update reports success.
+fn reports_success(update: &serde_json::Value) -> bool {
+    update["status"] == "success"
 }
 
 #[cfg(test)]

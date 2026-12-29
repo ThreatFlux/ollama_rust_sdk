@@ -101,7 +101,7 @@ For remote deployments:
 - Prefer HTTPS and validate the deployment's certificate and hostname strategy.
 - Add the authentication headers required by the server or reverse proxy.
 - Treat `OLLAMA_API_HEADERS` as a secret when it contains credentials. Debug output of the client and
-  its configuration shows header names only, an invalid header is reported without its value, and
+  its configuration shows header names only and masks a password in the base URL, an invalid header is reported without its value, and
   `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key` are marked sensitive for the HTTP
   layer.
 - Disable redirects with `follow_redirects(false)` when redirects are not part of the deployment.
@@ -158,7 +158,7 @@ decoded record by record, however the network splits them, with a limit of 8 MiB
 - A stream that closes before its final record also ends with a `StreamError`, so output that was cut
   short never passes for a complete reply.
 - `collect_response()` joins content, thinking, tool calls and log probabilities of all chunks.
-- `ProgressStream::wait()` follows a creation or push until it reports success. Without progress
+- `ProgressStream::wait()` follows a creation or push to its end, which must report success. Without progress
   updates, `create`, `push_model` and `pull_model` also succeed only on that status.
 
 Applications should handle an error item after a stream was created, and stop consuming when their
