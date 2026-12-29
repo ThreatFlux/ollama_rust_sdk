@@ -40,8 +40,9 @@ These changes extend public types and need the next minor release, 0.3.0, not a 
   when they stream.
 - Streams that end before their final record, or that carry an error object, end with a
   `StreamError`. They used to end silently or with an `InvalidResponse`.
-- A deadline that passes while a body or stream is read is a `Timeout`, as it was before the headers.
-  It used to be a `StreamError`, `InvalidResponse` or `NetworkError`.
+- A deadline that passes while a successful reply or a stream is read is a `Timeout`, as it was before
+  the headers. It used to be a `StreamError`, `InvalidResponse` or `NetworkError`. When the server had
+  already answered with an error status, that status is reported, as before.
 - `PullProgress::is_complete` is true only for the final `success`, no longer after each layer.
 - `create_blob` and `blob_exists` refuse a digest with characters that no digest has, such as `/` or `?`.
 - A header set on a request takes precedence over a configured one, and each is sent once.

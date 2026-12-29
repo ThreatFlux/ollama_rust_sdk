@@ -176,7 +176,9 @@ async fn answer(client: &OllamaClient, request: ResponsesRequest) -> Result<Stri
     }
     // The final event, which tells whether the text can be used
     let last = last.unwrap_or_default();
-    let response = last.response.unwrap_or_default();
+    let Some(response) = last.response else {
+        return Err(OllamaError::InvalidResponse("no response in the final event".to_string()));
+    };
     match last.event_type.as_str() {
         "response.completed" => Ok(response.output_text()),
         "response.incomplete" => Err(OllamaError::StreamError(format!(
