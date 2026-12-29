@@ -229,6 +229,7 @@ async fn handle_model_commands(
         }
         ModelCommands::Show { name } => match client.show_model(&name).await {
             Ok(info) => {
+                let context_length = info.context_length();
                 println!("Model: {name}");
                 println!("Template: {}", info.template.unwrap_or_default());
                 if let Some(params) = info.parameters {
@@ -239,6 +240,12 @@ async fn handle_model_commands(
                     println!("Format: {}", details.format);
                     println!("Parameter Size: {}", details.parameter_size);
                     println!("Quantization Level: {}", details.quantization_level);
+                }
+                if let Some(context_length) = context_length {
+                    println!("Context Length: {context_length}");
+                }
+                if let Some(capabilities) = info.capabilities {
+                    println!("Capabilities: {}", capabilities.join(", "));
                 }
             }
             Err(OllamaError::ModelNotFound(_)) => {

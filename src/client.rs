@@ -8,7 +8,7 @@ use crate::{
     models::{
         create::CreateModelRequest,
         embedding::EmbedRequest,
-        model_info::{ModelInfo, ModelList, PushRequest, RunningModels},
+        model_info::{ModelInfo, ModelList, PushRequest, RunningModels, ShowRequest},
     },
     streaming::progress::{ProgressStream, ProgressUpdate},
     utils::http::HttpClient,
@@ -128,6 +128,14 @@ impl OllamaClient {
     /// Get information about a specific model
     pub async fn show_model(&self, name: &str) -> Result<ModelInfo> {
         ModelsApi::show_model(&self.http_client, name).await
+    }
+
+    /// Get information about a specific model, including its large fields
+    ///
+    /// The metadata then holds the model's whole vocabulary, so expect a large reply.
+    pub async fn show_model_verbose(&self, name: &str) -> Result<ModelInfo> {
+        let request = ShowRequest { name: name.to_string(), verbose: Some(true) };
+        ModelsApi::show(&self.http_client, request).await
     }
 
     /// Pull a model from the registry

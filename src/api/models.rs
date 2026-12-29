@@ -48,14 +48,20 @@ impl ModelsApi {
     /// # Errors
     /// Returns an error if the HTTP request fails, the model is not found, or the server returns an error.
     pub async fn show_model(http_client: &Arc<HttpClient>, name: &str) -> Result<ModelInfo> {
-        let request = ShowRequest { name: name.to_string(), verbose: Some(false) };
+        Self::show(http_client, ShowRequest { name: name.to_string(), verbose: Some(false) }).await
+    }
 
+    /// Get information about a specific model, including the large fields if `verbose` is set
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails, the model is not found, or the server returns an error.
+    pub async fn show(http_client: &Arc<HttpClient>, request: ShowRequest) -> Result<ModelInfo> {
         let response = http_client.post("api/show").json(&request).send().await?;
 
         if !response.status().is_success() {
             let status = response.status().as_u16();
             return Err(match status {
-                404 => OllamaError::ModelNotFound(name.to_string()),
+                404 => OllamaError::ModelNotFound(request.name),
                 _ => OllamaError::ServerError {
                     status,
                     message: response.text().await.unwrap_or_default(),
