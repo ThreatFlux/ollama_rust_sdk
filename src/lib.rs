@@ -52,7 +52,7 @@ pub mod utils;
 
 // Re-export main types for convenience
 pub use client::OllamaClient;
-pub use config::{ClientConfig, ClientConfigBuilder};
+pub use config::{ClientConfig, ClientConfigBuilder, OLLAMA_CLOUD_URL};
 pub use error::{OllamaError, Result};
 /// UTC API timestamp with RFC 3339 JSON serialization.
 pub use jiff::Timestamp;
@@ -66,6 +66,7 @@ pub use models::{
     generation::{GenerateRequest, GenerateResponse},
     logprobs::{Logprob, TokenLogprob},
     model_info::{ModelDetails, ModelInfo, ModelList},
+    web::{WebFetchResponse, WebSearchRequest, WebSearchResponse, WebSearchResult},
 };
 
 // Re-export builders

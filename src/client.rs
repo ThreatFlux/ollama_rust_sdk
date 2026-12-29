@@ -1,14 +1,15 @@
 //! Main client for interacting with the Ollama API
 
 use crate::{
-    api::{blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi},
+    api::{blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi, web::WebApi},
     builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder},
-    config::ClientConfig,
+    config::{ClientConfig, OLLAMA_CLOUD_URL},
     error::{OllamaError, Result},
     models::{
         create::CreateModelRequest,
         embedding::EmbedRequest,
         model_info::{ModelInfo, ModelList, PushRequest, RunningModels, ShowRequest},
+        web::{WebFetchResponse, WebSearchRequest, WebSearchResponse},
     },
     streaming::progress::{ProgressStream, ProgressUpdate},
     utils::http::{HttpClient, read_json},
@@ -74,6 +75,35 @@ impl OllamaClient {
 
         let config = builder.build()?;
         Self::with_config(config)
+    }
+
+    /// Create a client for Ollama's hosted API at `https://ollama.com`
+    ///
+    /// Hosted models, web search and web fetch need an API key, and no local server.
+    ///
+    /// ```
+    /// use ollama_rust_sdk::OllamaClient;
+    ///
+    /// let client = OllamaClient::cloud("your-api-key")?;
+    /// assert_eq!(client.config().base_url.as_str(), "https://ollama.com/");
+    /// # Ok::<(), ollama_rust_sdk::OllamaError>(())
+    /// ```
+    pub fn cloud<K: AsRef<str>>(api_key: K) -> Result<Self> {
+        if api_key.as_ref().trim().is_empty() {
+            return Err(OllamaError::ConfigError("The Ollama API key is empty".to_string()));
+        }
+        let config = ClientConfig::builder().base_url(OLLAMA_CLOUD_URL).api_key(api_key).build()?;
+        Self::with_config(config)
+    }
+
+    /// Create a client for Ollama's hosted API with the key in `OLLAMA_API_KEY`
+    ///
+    /// [`from_env`](Self::from_env) doesn't read this variable, so the key can't reach a server
+    /// that `OLLAMA_BASE_URL` names.
+    pub fn cloud_from_env() -> Result<Self> {
+        let api_key = env::var("OLLAMA_API_KEY")
+            .map_err(|_| OllamaError::ConfigError("OLLAMA_API_KEY is not set".to_string()))?;
+        Self::cloud(api_key)
     }
 
     /// Get the client configuration
@@ -235,6 +265,37 @@ impl OllamaClient {
         ModelsApi::list_running_models(&self.http_client).await
     }
 
+    // Web API methods
+
+    /// Search the web with Ollama's hosted search
+    ///
+    /// This needs a client from [`cloud`](Self::cloud); a local server answers with a 404 error.
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::OllamaClient;
+    ///
+    /// let client = OllamaClient::cloud_from_env()?;
+    /// for result in client.web_search("what is ollama?").await?.results {
+    ///     println!("{}: {}", result.title, result.url);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn web_search<R: Into<WebSearchRequest>>(
+        &self,
+        request: R,
+    ) -> Result<WebSearchResponse> {
+        WebApi::search(&self.http_client, request.into()).await
+    }
+
+    /// Fetch one web page with Ollama's hosted fetch
+    ///
+    /// This needs a client from [`cloud`](Self::cloud); a local server answers with a 404 error.
+    pub async fn web_fetch(&self, url: &str) -> Result<WebFetchResponse> {
+        WebApi::fetch(&self.http_client, url).await
+    }
+
     // Blob Management API methods
 
     /// Check if a blob exists
@@ -370,6 +431,11 @@ mod tests {
         let headers = parse_env_headers(raw).expect("headers");
         assert!(headers.contains(&("X-Test".to_string(), "value".to_string())));
         assert!(headers.contains(&("x-Second".to_string(), "two".to_string())));
+    }
+
+    #[test]
+    fn a_hosted_client_needs_a_key() {
+        assert!(matches!(OllamaClient::cloud("  "), Err(OllamaError::ConfigError(_))));
     }
 
     #[test]

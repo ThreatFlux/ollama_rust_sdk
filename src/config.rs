@@ -1,11 +1,16 @@
 //! Configuration for the Ollama client
 
 use crate::error::{OllamaError, Result};
-use std::time::Duration;
+use std::{fmt, time::Duration};
 use url::Url;
 
+/// Origin of Ollama's hosted API
+pub const OLLAMA_CLOUD_URL: &str = "https://ollama.com";
+
 /// Configuration for the Ollama client
-#[derive(Debug, Clone)]
+///
+/// Its `Debug` output names the headers but hides their values, which can be credentials.
+#[derive(Clone)]
 pub struct ClientConfig {
     /// Base URL for the Ollama API
     pub base_url: Url,
@@ -21,6 +26,29 @@ pub struct ClientConfig {
     pub follow_redirects: bool,
     /// Custom headers to include in requests
     pub headers: std::collections::HashMap<String, String>,
+}
+
+/// Lists header names and hides their values.
+struct RedactedHeaders<'a>(&'a std::collections::HashMap<String, String>);
+
+impl fmt::Debug for RedactedHeaders<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_map().entries(self.0.keys().map(|name| (name, "<redacted>"))).finish()
+    }
+}
+
+impl fmt::Debug for ClientConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientConfig")
+            .field("base_url", &self.base_url.as_str())
+            .field("timeout", &self.timeout)
+            .field("user_agent", &self.user_agent)
+            .field("max_retries", &self.max_retries)
+            .field("retry_delay", &self.retry_delay)
+            .field("follow_redirects", &self.follow_redirects)
+            .field("headers", &RedactedHeaders(&self.headers))
+            .finish()
+    }
 }
 
 impl Default for ClientConfig {
@@ -62,7 +90,9 @@ impl ClientConfig {
 }
 
 /// Builder for client configuration
-#[derive(Debug, Default)]
+///
+/// Its `Debug` output names the headers but hides their values, which can be credentials.
+#[derive(Default)]
 pub struct ClientConfigBuilder {
     base_url: Option<String>,
     timeout: Option<Duration>,
@@ -71,6 +101,20 @@ pub struct ClientConfigBuilder {
     retry_delay: Option<Duration>,
     follow_redirects: Option<bool>,
     headers: std::collections::HashMap<String, String>,
+}
+
+impl fmt::Debug for ClientConfigBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ClientConfigBuilder")
+            .field("base_url", &self.base_url)
+            .field("timeout", &self.timeout)
+            .field("user_agent", &self.user_agent)
+            .field("max_retries", &self.max_retries)
+            .field("retry_delay", &self.retry_delay)
+            .field("follow_redirects", &self.follow_redirects)
+            .field("headers", &RedactedHeaders(&self.headers))
+            .finish()
+    }
 }
 
 impl ClientConfigBuilder {
@@ -121,6 +165,14 @@ impl ClientConfigBuilder {
         self
     }
 
+    /// Send an API key as a bearer token, as Ollama's hosted API expects
+    ///
+    /// The key goes to whatever server the base URL names, so use it only with an HTTPS URL that
+    /// you trust.
+    pub fn api_key<K: AsRef<str>>(self, api_key: K) -> Self {
+        self.header("Authorization", format!("Bearer {}", api_key.as_ref().trim()))
+    }
+
     /// Build the client configuration
     pub fn build(self) -> Result<ClientConfig> {
         let base_url = match self.base_url {
@@ -169,6 +221,20 @@ mod tests {
         assert_eq!(config.timeout, Duration::from_mins(1));
         assert_eq!(config.max_retries, 5);
         assert_eq!(config.headers.get("X-Custom"), Some(&"value".to_string()));
+    }
+
+    #[test]
+    fn debug_output_hides_header_values() {
+        let builder = ClientConfig::builder().api_key("sentinel-key").header("X-Tenant", "hidden");
+        let builder_debug = format!("{builder:?}");
+        let config = builder.build().unwrap();
+        assert_eq!(config.headers["Authorization"], "Bearer sentinel-key");
+        let client = crate::OllamaClient::with_config(config.clone()).unwrap();
+
+        for debug in [builder_debug, format!("{config:?}"), format!("{client:?}")] {
+            assert!(debug.contains("Authorization") && debug.contains("X-Tenant"), "{debug}");
+            assert!(!debug.contains("sentinel-key") && !debug.contains("hidden"), "{debug}");
+        }
     }
 
     #[test]
