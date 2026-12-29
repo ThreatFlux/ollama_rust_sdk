@@ -1,5 +1,6 @@
 //! Hosted web search and fetch models
 
+use crate::models::openai::null_as_default;
 use serde::{Deserialize, Serialize};
 
 /// Request for a web search
@@ -38,6 +39,7 @@ impl<S: Into<String>> From<S> for WebSearchRequest {
 #[non_exhaustive]
 pub struct WebSearchResponse {
     /// Matching pages
+    #[serde(deserialize_with = "null_as_default")]
     pub results: Vec<WebSearchResult>,
 }
 
@@ -74,6 +76,25 @@ pub struct WebFetchResponse {
     pub content: String,
 
     /// Links found on the page
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub links: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::openai::CompatibleModelList;
+
+    #[test]
+    fn lists_may_be_null_but_not_missing() {
+        let nothing = serde_json::from_str::<WebSearchResponse>(r#"{"results":null}"#).unwrap();
+        assert_eq!(nothing.results, []);
+        let page = r#"{"title":"Ollama","content":"Text","links":null}"#;
+        assert_eq!(serde_json::from_str::<WebFetchResponse>(page).unwrap().links, [""; 0]);
+        let models = r#"{"object":"list","data":null}"#;
+        assert_eq!(serde_json::from_str::<CompatibleModelList>(models).unwrap().data, []);
+
+        assert!(serde_json::from_str::<WebSearchResponse>(r#"{"error":"failed"}"#).is_err());
+        assert!(serde_json::from_str::<CompatibleModelList>(r#"{"error":"failed"}"#).is_err());
+    }
 }

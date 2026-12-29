@@ -718,7 +718,7 @@ pub struct Embedding {
 #[non_exhaustive]
 pub struct CompatibleModelList {
     /// The models, which is null when there are none
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(deserialize_with = "null_as_default")]
     pub data: Vec<CompatibleModel>,
 }
 
