@@ -29,22 +29,12 @@ impl GenerateStream {
         let mut full_text = String::new();
 
         while let Some(chunk) = self.next().await {
-            let response = chunk?;
+            let mut response = chunk?;
             full_text.push_str(&response.response);
 
             if response.done {
-                final_response = Some(GenerateResponse {
-                    model: response.model,
-                    response: full_text,
-                    done: true,
-                    context: response.context,
-                    total_duration: response.total_duration,
-                    load_duration: response.load_duration,
-                    prompt_eval_count: response.prompt_eval_count,
-                    prompt_eval_duration: response.prompt_eval_duration,
-                    eval_count: response.eval_count,
-                    eval_duration: response.eval_duration,
-                });
+                response.response = full_text;
+                final_response = Some(response);
                 break;
             }
         }
@@ -77,32 +67,23 @@ impl ChatStream {
     }
 
     /// Collect all responses into a single response
+    ///
+    /// Content is joined and tool calls are gathered in the order they arrived, because models
+    /// usually send them before the final message. Everything else comes from the final message.
     pub async fn collect_response(mut self) -> Result<ChatResponse> {
         let mut final_response = None;
         let mut full_content = String::new();
+        let mut tool_calls = Vec::new();
 
         while let Some(chunk) = self.next().await {
-            let response = chunk?;
+            let mut response = chunk?;
             full_content.push_str(&response.message.content);
+            tool_calls.extend(response.message.tool_calls.take().unwrap_or_default());
 
             if response.done {
-                final_response = Some(ChatResponse {
-                    model: response.model,
-                    message: crate::models::chat::ChatMessage {
-                        role: response.message.role,
-                        content: full_content,
-                        images: response.message.images,
-                        tool_calls: response.message.tool_calls,
-                        tool_call_id: response.message.tool_call_id,
-                    },
-                    done: true,
-                    total_duration: response.total_duration,
-                    load_duration: response.load_duration,
-                    prompt_eval_count: response.prompt_eval_count,
-                    prompt_eval_duration: response.prompt_eval_duration,
-                    eval_count: response.eval_count,
-                    eval_duration: response.eval_duration,
-                });
+                response.message.content = full_content;
+                response.message.tool_calls = (!tool_calls.is_empty()).then_some(tool_calls);
+                final_response = Some(response);
                 break;
             }
         }
@@ -499,5 +480,54 @@ mod tests {
 
         let third_item = chat_stream.next().await;
         assert!(third_item.is_none());
+    }
+
+    fn chat_records(records: &[serde_json::Value]) -> ChatStream {
+        let records: Vec<StreamChunk<ChatResponse>> = records
+            .iter()
+            .map(|record| Ok(serde_json::from_value(record.clone()).unwrap()))
+            .collect();
+        ChatStream::new(Box::pin(stream::iter(records)))
+    }
+
+    #[tokio::test]
+    async fn collecting_a_chat_keeps_tool_calls_sent_before_the_final_message() {
+        let call = |city: &str| serde_json::json!({"function": {"name": "get_temperature", "arguments": {"city": city}}});
+        let record = |tool_calls: Vec<serde_json::Value>, done: bool| {
+            serde_json::json!({
+                "model": "qwen3",
+                "created_at": "2025-10-26T17:15:24.097767Z",
+                "message": {"role": "assistant", "content": "", "tool_calls": tool_calls},
+                "done": done
+            })
+        };
+        let collected = chat_records(&[
+            record(vec![call("New York")], false),
+            record(vec![call("London"), call("London")], false),
+            serde_json::json!({
+                "model": "qwen3",
+                "created_at": "2025-10-26T17:15:25.097767Z",
+                "message": {"role": "assistant", "content": ""},
+                "done": true,
+                "done_reason": "stop"
+            }),
+        ])
+        .collect_response()
+        .await
+        .unwrap();
+
+        let cities: Vec<_> = collected
+            .tool_calls()
+            .unwrap()
+            .iter()
+            .map(|call| call.function.arguments["city"].as_str().unwrap())
+            .collect();
+        assert_eq!(cities, ["New York", "London", "London"]);
+
+        let final_only = chat_records(&[record(vec![call("Paris")], true)]);
+        assert_eq!(final_only.collect_response().await.unwrap().tool_calls().unwrap().len(), 1);
+
+        let without_calls = chat_records(&[record(vec![], true)]);
+        assert!(!without_calls.collect_response().await.unwrap().has_tool_calls());
     }
 }
