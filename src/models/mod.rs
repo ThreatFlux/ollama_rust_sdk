@@ -8,4 +8,6 @@ pub mod generation;
 pub mod logprobs;
 pub mod model_info;
 pub mod options;
+pub mod ordered;
+pub mod system_one;
 pub mod web;

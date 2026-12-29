@@ -1,7 +1,10 @@
 //! Main client for interacting with the Ollama API
 
 use crate::{
-    api::{blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi, web::WebApi},
+    api::{
+        blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi, system_one::SystemOneApi,
+        web::WebApi,
+    },
     builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder},
     config::{ClientConfig, OLLAMA_CLOUD_URL},
     error::{OllamaError, Result},
@@ -9,6 +12,7 @@ use crate::{
         create::CreateModelRequest,
         embedding::EmbedRequest,
         model_info::{ModelInfo, ModelList, PushRequest, RunningModels, ShowRequest},
+        system_one::{SystemOneRequest, SystemOneResponse},
         web::{WebFetchResponse, WebSearchRequest, WebSearchResponse},
     },
     streaming::progress::{ProgressStream, ProgressUpdate},
@@ -263,6 +267,33 @@ impl OllamaClient {
     /// List currently running models
     pub async fn list_running_models(&self) -> Result<RunningModels> {
         ModelsApi::list_running_models(&self.http_client).await
+    }
+
+    // Decision API methods
+
+    /// Classify, score or judge a state with a decision model
+    ///
+    /// Decision models such as `nimble` need Ollama 0.35.0 or later.
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient,
+    ///     models::system_one::{Answer, Question, SystemOneRequest},
+    /// };
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = SystemOneRequest::new("nimble", "Our checkout has returned 500 errors.")
+    ///     .question("urgent", Question::noul("Does this need attention within the hour?"));
+    /// let response = client.system_one(&request).await?;
+    /// if let Some(Answer::Noul { noul, .. }) = response.answers.get("urgent") {
+    ///     println!("urgent with a probability of {noul}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn system_one(&self, request: &SystemOneRequest) -> Result<SystemOneResponse> {
+        SystemOneApi::ask(&self.http_client, request).await
     }
 
     // Web API methods
