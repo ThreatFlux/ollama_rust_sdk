@@ -211,7 +211,11 @@ pub struct PullRequest {
     pub insecure: Option<bool>,
 }
 
-/// Model create request
+/// Model create request with a Modelfile, which current servers refuse
+#[deprecated(
+    since = "0.3.0",
+    note = "Ollama no longer accepts a Modelfile; use `models::create::CreateModelRequest`"
+)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateRequest {
     /// Name for the new model

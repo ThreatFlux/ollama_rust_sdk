@@ -1,13 +1,21 @@
 //! Models API implementation
 
+#[allow(deprecated)]
+use crate::models::model_info::CreateRequest;
 use crate::{
     error::{OllamaError, Result},
-    models::model_info::{
-        CopyRequest, CreateRequest, DeleteRequest, ModelInfo, ModelList, PullRequest,
-        RunningModels, ShowRequest,
+    models::{
+        create::CreateModelRequest,
+        model_info::{
+            CopyRequest, DeleteRequest, ModelInfo, ModelList, PullRequest, RunningModels,
+            ShowRequest,
+        },
     },
-    streaming::ndjson::NdjsonStream,
-    utils::http::HttpClient,
+    streaming::{
+        ndjson::NdjsonStream,
+        progress::{ProgressStream, ProgressUpdate},
+    },
+    utils::http::{HttpClient, expect_success, read_json},
 };
 use std::sync::Arc;
 
@@ -104,7 +112,38 @@ impl ModelsApi {
         Ok(NdjsonStream::new(response.bytes_stream()))
     }
 
-    /// Create a new model
+    /// Create a model from an existing model or from uploaded files, without progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn create(
+        http_client: &Arc<HttpClient>,
+        mut request: CreateModelRequest,
+    ) -> Result<ProgressUpdate> {
+        request.stream = Some(false);
+        read_json(http_client.post("api/create").json(&request).send().await?).await
+    }
+
+    /// Create a model from an existing model or from uploaded files, with progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn create_stream(
+        http_client: &Arc<HttpClient>,
+        mut request: CreateModelRequest,
+    ) -> Result<ProgressStream> {
+        request.stream = Some(true);
+        let response = http_client.post("api/create").json(&request).send().await?;
+        let response = expect_success(response).await?;
+        Ok(ProgressStream::new(NdjsonStream::new(response.bytes_stream())))
+    }
+
+    /// Create a new model from a Modelfile, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model(
         http_client: &Arc<HttpClient>,
         name: &str,
@@ -130,7 +169,12 @@ impl ModelsApi {
         Ok(())
     }
 
-    /// Create a model with streaming progress
+    /// Create a model from a Modelfile with streaming progress, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create_stream` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model_stream(
         http_client: &Arc<HttpClient>,
         name: &str,
@@ -465,6 +509,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(deprecated)]
     async fn test_create_model_success() {
         let mock_server = MockServer::start().await;
 
@@ -672,6 +717,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn test_create_request_creation() {
         let request = CreateRequest {
             name: "test-model".to_string(),

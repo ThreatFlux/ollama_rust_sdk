@@ -6,9 +6,11 @@ use crate::{
     config::ClientConfig,
     error::{OllamaError, Result},
     models::{
+        create::CreateModelRequest,
         embedding::EmbedRequest,
         model_info::{ModelInfo, ModelList, RunningModels},
     },
+    streaming::progress::{ProgressStream, ProgressUpdate},
     utils::http::HttpClient,
 };
 use serde_json::Value;
@@ -141,12 +143,50 @@ impl OllamaClient {
         ModelsApi::pull_model_stream(&self.http_client, name).await
     }
 
-    /// Create a new model from a Modelfile
+    /// Create a model from an existing model or from uploaded files
+    ///
+    /// The call returns when the model is ready. Large imports can outlast the client's timeout,
+    /// so raise it or follow the work with [`create_stream`](Self::create_stream).
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{CreateModelRequest, OllamaClient};
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = CreateModelRequest::new("mario")
+    ///     .from_model("gemma4")
+    ///     .system("You are Mario from Super Mario Bros.");
+    /// client.create(request).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn create(&self, request: CreateModelRequest) -> Result<ProgressUpdate> {
+        ModelsApi::create(&self.http_client, request).await
+    }
+
+    /// Create a model and follow its progress
+    ///
+    /// The client's timeout covers the whole stream.
+    pub async fn create_stream(&self, request: CreateModelRequest) -> Result<ProgressStream> {
+        ModelsApi::create_stream(&self.http_client, request).await
+    }
+
+    /// Create a new model from a Modelfile, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model(&self, name: &str, modelfile: &str) -> Result<()> {
         ModelsApi::create_model(&self.http_client, name, modelfile, false).await
     }
 
-    /// Create a model with streaming progress updates
+    /// Create a model from a Modelfile with progress updates, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create_stream` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model_stream(
         &self,
         name: &str,

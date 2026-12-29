@@ -61,6 +61,7 @@ pub use jiff::Timestamp;
 pub use models::{
     chat::{ChatMessage, ChatRequest, ChatResponse, MessageRole},
     common::{Options, ToolCall, ToolFunction},
+    create::CreateModelRequest,
     embedding::{EmbedRequest, EmbedResponse},
     generation::{GenerateRequest, GenerateResponse},
     model_info::{ModelDetails, ModelInfo, ModelList},
@@ -70,4 +71,7 @@ pub use models::{
 pub use builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder};
 
 // Re-export streaming types
-pub use streaming::stream::{ChatStream, GenerateStream, StreamChunk};
+pub use streaming::{
+    progress::{ProgressStream, ProgressUpdate},
+    stream::{ChatStream, GenerateStream, StreamChunk},
+};

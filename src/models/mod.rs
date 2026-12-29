@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod common;
+pub mod create;
 pub mod embedding;
 pub mod generation;
 pub mod model_info;

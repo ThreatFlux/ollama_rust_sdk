@@ -8,7 +8,7 @@ use reqwest::{
     Client, RequestBuilder, Response,
     header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HeaderName, HeaderValue, PROXY_AUTHORIZATION},
 };
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 
 /// HTTP client wrapper for Ollama API requests
 #[derive(Debug, Clone)]
@@ -94,6 +94,24 @@ impl HttpClient {
 
         Ok(response)
     }
+}
+
+/// Turn a non-success status into a `ServerError` that holds the response body.
+pub(crate) async fn expect_success(response: Response) -> Result<Response> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    Err(OllamaError::ServerError {
+        status: status.as_u16(),
+        message: response.text().await.unwrap_or_default(),
+    })
+}
+
+/// Read a successful response as JSON.
+pub(crate) async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let response = expect_success(response).await?;
+    response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))
 }
 
 /// Parse a configured header, naming the header but never its value when it is invalid.
