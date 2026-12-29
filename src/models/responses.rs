@@ -1,8 +1,11 @@
 //! Models of the OpenAI-compatible Responses endpoint
 
-use crate::models::{
-    common::{ResponseFormat, Think, Tool},
-    openai::{CachedTokens, null_as_default, sampling_setters},
+use crate::{
+    error::OllamaError,
+    models::{
+        common::{ResponseFormat, Think, Tool},
+        openai::{CachedTokens, null_as_default, sampling_setters},
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -290,10 +293,14 @@ impl ResponsesOutputItem {
     /// # Errors
     /// Returns an error if the item has no arguments or they don't fit the type.
     pub fn parse_arguments<T: serde::de::DeserializeOwned>(&self) -> crate::Result<T> {
-        Ok(match &self.arguments {
-            Some(Value::String(text)) => serde_json::from_str(text)?,
-            arguments => serde_json::from_value(arguments.clone().unwrap_or_default())?,
-        })
+        match &self.arguments {
+            Some(Value::String(text)) => Ok(serde_json::from_str(text)?),
+            Some(arguments) => Ok(T::deserialize(arguments)?),
+            None => Err(OllamaError::InvalidResponse(format!(
+                "The {} item has no arguments",
+                self.item_type
+            ))),
+        }
     }
 }
 
@@ -384,5 +391,30 @@ impl ResponsesEvent {
             self.event_type.as_str(),
             "response.completed" | "response.failed" | "response.incomplete"
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_read_from_text_or_an_object_and_never_made_up() {
+        let item = |item: Value| serde_json::from_value::<ResponsesOutputItem>(item).unwrap();
+        for arguments in [json!("{\"city\":\"Oslo\"}"), json!({"city": "Oslo"})] {
+            let call = item(json!({"type": "function_call", "arguments": arguments}));
+            assert_eq!(call.parse_arguments::<Value>().unwrap(), json!({"city": "Oslo"}));
+        }
+
+        for without in
+            [json!({"type": "message"}), json!({"type": "function_call", "arguments": null})]
+        {
+            let without = item(without);
+            assert!(matches!(
+                without.parse_arguments::<Value>(),
+                Err(OllamaError::InvalidResponse(_))
+            ));
+            assert!(without.parse_arguments::<Option<String>>().is_err());
+        }
     }
 }
