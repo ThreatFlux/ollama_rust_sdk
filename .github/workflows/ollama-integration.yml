@@ -78,6 +78,12 @@ jobs:
           TEST_MODEL: ${{ matrix.model }}
         run: cargo test --test integration -- --nocapture
 
+      - name: Run live API tests
+        env:
+          TEST_MODEL: ${{ matrix.model }}
+        # The tests load, create and delete models, so they can't share the server.
+        run: cargo test --test live_api -- --nocapture --test-threads=1
+
       - name: Test examples
         env:
           OLLAMA_HOST: http://localhost:11434
