@@ -123,32 +123,24 @@ impl OpenAiApi {
     ///
     /// The stream ends with a `response.completed`, `response.failed` or `response.incomplete` event.
     /// The last two are items like any other and not errors, because they carry the output so far.
-    /// Check the type of the final event before you use the text:
+    /// Check the final event with [`ResponsesEvent::completed`] before you use the text:
     ///
     /// ```no_run
     /// use futures_util::StreamExt;
-    /// use ollama_rust_sdk::{OllamaClient, OllamaError, Result, models::responses::ResponsesRequest};
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient, Result,
+    ///     models::responses::{ResponsesEvent, ResponsesRequest},
+    /// };
     ///
     /// async fn answer(client: &OllamaClient, request: ResponsesRequest) -> Result<String> {
     ///     let mut events = client.openai().response_stream(request).await?;
-    ///     let mut last = None;
+    ///     let mut last = ResponsesEvent::default();
     ///     while let Some(event) = events.next().await {
-    ///         // Transport errors, and a stream without a final event
-    ///         last = Some(event?);
+    ///         // An error here is a transport error or a stream without a final event.
+    ///         last = event?;
     ///     }
-    ///     // The final event, which tells whether the text can be used
-    ///     let last = last.unwrap_or_default();
-    ///     let Some(response) = last.response else {
-    ///         return Err(OllamaError::InvalidResponse("no response in the final event".to_string()));
-    ///     };
-    ///     match last.event_type.as_str() {
-    ///         "response.completed" => Ok(response.output_text()),
-    ///         "response.incomplete" => Err(OllamaError::StreamError(format!(
-    ///             "the reply is incomplete: {:?}",
-    ///             response.incomplete_details
-    ///         ))),
-    ///         _ => Err(OllamaError::StreamError(format!("the reply failed: {:?}", response.error))),
-    ///     }
+    ///     // An error here is a response that failed, is incomplete or is missing.
+    ///     Ok(last.completed()?.output_text())
     /// }
     /// ```
     ///

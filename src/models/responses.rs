@@ -385,6 +385,38 @@ impl ResponsesEvent {
         (self.event_type == "response.output_text.delta").then_some(self.delta.as_deref())?
     }
 
+    /// Get the response from the last event of a stream, if it is a completed one
+    ///
+    /// The output so far of a response that did not complete stays in `response`.
+    ///
+    /// # Errors
+    /// Returns a `StreamError` with the reason if the response failed or is incomplete, or if this is
+    /// not the last event, and an `InvalidResponse` if a completed event carries no response.
+    pub fn completed(&self) -> crate::Result<&ResponsesResponse> {
+        let response = self.response.as_ref();
+        match self.event_type.as_str() {
+            "response.completed" => response.ok_or_else(|| {
+                OllamaError::InvalidResponse("The completed event has no response".to_string())
+            }),
+            "response.failed" => {
+                let message = response
+                    .and_then(|response| response.error.as_ref())
+                    .map_or("The response failed", |error| error.message.as_str());
+                Err(OllamaError::StreamError(message.to_string()))
+            }
+            "response.incomplete" => {
+                let reason = response
+                    .and_then(|response| response.incomplete_details.as_ref())
+                    .and_then(|details| details["reason"].as_str())
+                    .unwrap_or("no reason given");
+                Err(OllamaError::StreamError(format!("The response is incomplete: {reason}")))
+            }
+            other => Err(OllamaError::StreamError(format!(
+                "The stream ended with the event \"{other}\", which is not a final one"
+            ))),
+        }
+    }
+
     /// Whether this is the last event
     pub fn is_final(&self) -> bool {
         matches!(

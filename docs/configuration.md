@@ -161,32 +161,25 @@ short.
 **Responses:** `response_stream()` reports a failure as an event. Its final event is
 `response.completed`, `response.failed` or `response.incomplete`, and all three arrive as `Ok` items,
 because a failed or incomplete response still carries the output so far. Checking for `Err` alone
-would accept such a reply, so look at the final event before using the text:
+would accept such a reply, so check the final event with `ResponsesEvent::completed()` before using
+the text:
 
 ```rust
 use futures_util::StreamExt;
-use ollama_rust_sdk::{OllamaClient, OllamaError, Result, models::responses::ResponsesRequest};
+use ollama_rust_sdk::{
+    OllamaClient, Result,
+    models::responses::{ResponsesEvent, ResponsesRequest},
+};
 
 async fn answer(client: &OllamaClient, request: ResponsesRequest) -> Result<String> {
     let mut events = client.openai().response_stream(request).await?;
-    let mut last = None;
+    let mut last = ResponsesEvent::default();
     while let Some(event) = events.next().await {
-        // Transport errors, and a stream without a final event
-        last = Some(event?);
+        // An error here is a transport error or a stream without a final event.
+        last = event?;
     }
-    // The final event, which tells whether the text can be used
-    let last = last.unwrap_or_default();
-    let Some(response) = last.response else {
-        return Err(OllamaError::InvalidResponse("no response in the final event".to_string()));
-    };
-    match last.event_type.as_str() {
-        "response.completed" => Ok(response.output_text()),
-        "response.incomplete" => Err(OllamaError::StreamError(format!(
-            "the reply is incomplete: {:?}",
-            response.incomplete_details
-        ))),
-        _ => Err(OllamaError::StreamError(format!("the reply failed: {:?}", response.error))),
-    }
+    // An error here is a response that failed, is incomplete or is missing.
+    Ok(last.completed()?.output_text())
 }
 ```
 

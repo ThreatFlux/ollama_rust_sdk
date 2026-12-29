@@ -407,9 +407,19 @@ async fn a_response_that_did_not_complete_ends_with_an_event_that_says_so() {
         "id": "msg_1", "type": "message", "status": "incomplete", "role": "assistant",
         "content": [{"type": "output_text", "text": "Hel", "annotations": [], "logprobs": []}]
     }]);
-    for (status, field, details) in [
-        ("failed", "error", json!({"code": "server_error", "message": "out of memory"})),
-        ("incomplete", "incomplete_details", json!({"reason": "max_output_tokens"})),
+    for (status, field, details, reason) in [
+        (
+            "failed",
+            "error",
+            json!({"code": "server_error", "message": "out of memory"}),
+            "out of memory",
+        ),
+        (
+            "incomplete",
+            "incomplete_details",
+            json!({"reason": "max_output_tokens"}),
+            "max_output_tokens",
+        ),
     ] {
         let mut unfinished = response(status, &partial);
         unfinished[field] = details.clone();
@@ -429,6 +439,33 @@ async fn a_response_that_did_not_complete_ends_with_an_event_that_says_so() {
         let last = events[1].response.as_ref().unwrap();
         assert_eq!((last.status.as_str(), last.output_text().as_str()), (status, "Hel"));
         assert_eq!(serde_json::to_value(last).unwrap()[field], details);
+        let Err(OllamaError::StreamError(message)) = events[1].completed() else {
+            panic!("a response that is {status} must not count as completed");
+        };
+        assert!(message.contains(reason), "{message}");
+    }
+}
+
+#[tokio::test]
+async fn a_completed_response_may_be_empty_but_not_missing() {
+    let delta = json!({"type": "response.output_text.delta", "delta": "Hel"});
+    let empty =
+        json!({"type": "response.completed", "response": response("completed", &json!([]))});
+    for (end, is_missing) in [(empty, false), (json!({"type": "response.completed"}), true)] {
+        let server = post(
+            "/v1/responses",
+            json!({"model": "gemma4", "input": "Hi", "stream": true}),
+            events(format!("data: {delta}\n\ndata: {end}\n\n")),
+        )
+        .await;
+        let request = ResponsesRequest::new("gemma4", "Hi");
+        let stream = server.client.openai().response_stream(request).await.unwrap();
+        let events: Vec<_> = stream.map(Result::unwrap).collect().await;
+        assert!(matches!(events[0].completed(), Err(OllamaError::StreamError(_))));
+        match events[1].completed() {
+            Ok(response) => assert!(!is_missing && response.output_text().is_empty()),
+            Err(error) => assert!(is_missing && matches!(error, OllamaError::InvalidResponse(_))),
+        }
     }
 }
 
