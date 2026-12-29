@@ -15,7 +15,7 @@ impl BlobsApi {
     /// # Errors
     /// Returns an error if the HTTP request fails or if the server returns an error status.
     pub async fn blob_exists(http_client: &Arc<HttpClient>, digest: &str) -> Result<bool> {
-        let path = format!("api/blobs/{digest}");
+        let path = blob_path(digest)?;
         let response = http_client.head(&path).await?;
 
         match response.status().as_u16() {
@@ -29,16 +29,21 @@ impl BlobsApi {
 
     /// Create/upload a blob
     ///
+    /// `digest` is `sha256:` followed by the lowercase hex SHA-256 of `data`. The server computes
+    /// the digest itself and rejects a mismatch. It answers successfully without storing the data
+    /// again when the blob already exists.
+    ///
     /// # Errors
-    /// Returns an error if the HTTP request fails or if the server returns an error status.
+    /// Returns an error if the digest can't be sent as one path segment, if the HTTP request fails
+    /// or if the server returns an error status.
     pub async fn create_blob(
         http_client: &Arc<HttpClient>,
         digest: &str,
         data: Vec<u8>,
     ) -> Result<()> {
-        let path = format!("api/blobs/{digest}");
+        let path = blob_path(digest)?;
         let response = http_client
-            .put(&path)
+            .post(&path)
             .header("Content-Type", "application/octet-stream")
             .body(data)
             .send()
@@ -53,6 +58,19 @@ impl BlobsApi {
 
         Ok(())
     }
+}
+
+/// Build a blob's endpoint path, refusing a digest that would address another endpoint.
+fn blob_path(digest: &str) -> Result<String> {
+    let is_segment = !digest.is_empty()
+        && digest.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'-'));
+    if !is_segment {
+        return Err(OllamaError::InvalidParameter {
+            parameter: "digest".to_string(),
+            reason: "expected `sha256:` followed by a hex digest".to_string(),
+        });
+    }
+    Ok(format!("api/blobs/{digest}"))
 }
 
 #[cfg(test)]
@@ -148,7 +166,7 @@ mod tests {
         let blob_data = b"test blob data".to_vec();
 
         // Use specific path matching
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path("/api/blobs/sha256:29fdb92e57cf0827ded04ae6461b5931d01fa595843f55d36f5b275a52087dd2"))
             .respond_with(ResponseTemplate::new(201))
             .mount(&mock_server)
@@ -173,7 +191,7 @@ mod tests {
         let digest = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         let blob_data = Vec::new(); // Empty data
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path("/api/blobs/sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
             .respond_with(ResponseTemplate::new(201))
             .mount(&mock_server)
@@ -198,7 +216,7 @@ mod tests {
         let digest = "sha256:largedigest";
         let blob_data = vec![42u8; 1024 * 1024]; // 1MB of data
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path("/api/blobs/sha256:largedigest"))
             .respond_with(ResponseTemplate::new(201))
             .mount(&mock_server)
@@ -220,7 +238,7 @@ mod tests {
         let digest = "sha256:29fdb92e57cf0827ded04ae6461b5931d01fa595843f55d36f5b275a52087dd2";
         let blob_data = b"test blob data".to_vec();
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path(format!("/api/blobs/{digest}")))
             .respond_with(ResponseTemplate::new(409).set_body_string("Blob already exists"))
             .mount(&mock_server)
@@ -245,7 +263,7 @@ mod tests {
         let digest = "invalid-digest";
         let blob_data = b"test blob data".to_vec();
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path(format!("/api/blobs/{digest}")))
             .respond_with(ResponseTemplate::new(400).set_body_string("Invalid digest format"))
             .mount(&mock_server)
@@ -267,7 +285,7 @@ mod tests {
         let digest = "sha256:specialchars";
         let blob_data = b"test\x00\x01\x02\xff\xfe\xfd blob data".to_vec();
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path("/api/blobs/sha256:specialchars"))
             .respond_with(ResponseTemplate::new(201))
             .mount(&mock_server)
@@ -306,6 +324,39 @@ mod tests {
             let http_client = Arc::new(HttpClient::new(config).unwrap());
             let result = BlobsApi::blob_exists(&http_client, digest).await.unwrap();
             assert!(result);
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_posts_the_exact_bytes_as_an_octet_stream() {
+        let mock_server = MockServer::start().await;
+        let digest = "sha256:29fdb92e57cf0827ded04ae6461b5931d01fa595843f55d36f5b275a52087dd2";
+        let blob_data = b"GGUF\x00\xff\r\n{}".to_vec();
+        // The server answers 200 for a blob it already has and 201 for a new one.
+        Mock::given(method("POST"))
+            .and(path(format!("/api/blobs/{digest}")))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&mock_server)
+            .await;
+        let config = ClientConfig::new(mock_server.uri()).unwrap();
+        let http_client = Arc::new(HttpClient::new(config).unwrap());
+
+        BlobsApi::create_blob(&http_client, digest, blob_data.clone()).await.unwrap();
+
+        let requests = mock_server.received_requests().await.unwrap();
+        assert_eq!(requests[0].body, blob_data);
+        let types: Vec<_> = requests[0].headers.get_all("content-type").iter().collect();
+        assert_eq!(types, ["application/octet-stream"]);
+    }
+
+    #[tokio::test]
+    async fn digests_that_leave_the_blob_endpoint_are_refused() {
+        let http_client = Arc::new(HttpClient::new(ClientConfig::default()).unwrap());
+        for digest in ["", "../delete", "sha256:a/b", "sha256:a?b", "sha256:a%2fb"] {
+            let upload = BlobsApi::create_blob(&http_client, digest, Vec::new()).await;
+            assert!(matches!(upload, Err(OllamaError::InvalidParameter { .. })), "{digest}");
+            let check = BlobsApi::blob_exists(&http_client, digest).await;
+            assert!(matches!(check, Err(OllamaError::InvalidParameter { .. })), "{digest}");
         }
     }
 }

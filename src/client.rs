@@ -178,6 +178,8 @@ impl OllamaClient {
     }
 
     /// Create/upload a blob
+    ///
+    /// `digest` is `sha256:` followed by the lowercase hex SHA-256 of `data`.
     pub async fn create_blob(&self, digest: &str, data: Vec<u8>) -> Result<()> {
         BlobsApi::create_blob(&self.http_client, digest, data).await
     }
@@ -547,7 +549,7 @@ mod tests {
         let digest = "sha256:test";
         let data = b"test data".to_vec();
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path(format!("/api/blobs/{digest}")))
             .respond_with(ResponseTemplate::new(201))
             .mount(&mock_server)
