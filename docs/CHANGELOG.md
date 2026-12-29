@@ -36,7 +36,8 @@ These changes extend public types and need the next minor release, 0.3.0, not a 
 ### Changed
 
 - `KeepAlive::Never` unloads the model after the request. It used to select the server's default.
-- `pull_model` fails unless the server reports success.
+- `pull_model` and the deprecated `create_model` fail unless the server reports success, and wait for it
+  when they stream.
 - Streams that end before their final record, or that carry an error object, end with a
   `StreamError`. They used to end silently or with an `InvalidResponse`.
 - `create_blob` and `blob_exists` refuse a digest with characters that no digest has, such as `/` or `?`.

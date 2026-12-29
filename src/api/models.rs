@@ -17,6 +17,7 @@ use crate::{
     },
     utils::http::{HttpClient, expect_success},
 };
+use reqwest::Response;
 use std::sync::Arc;
 
 /// API implementation for model management
@@ -83,12 +84,7 @@ impl ModelsApi {
         let request = PullRequest { name: name.to_string(), stream: Some(stream), insecure: None };
 
         let response = http_client.post("api/pull").json(&request).send().await?;
-        if stream {
-            expect_success(response).await?;
-        } else {
-            ProgressUpdate::read_final(response).await?;
-        }
-        Ok(())
+        finish(response, stream).await
     }
 
     /// Pull a model with streaming progress
@@ -157,15 +153,7 @@ impl ModelsApi {
         };
 
         let response = http_client.post("api/create").json(&request).send().await?;
-
-        if !response.status().is_success() {
-            return Err(OllamaError::ServerError {
-                status: response.status().as_u16(),
-                message: response.text().await.unwrap_or_default(),
-            });
-        }
-
-        Ok(())
+        finish(response, stream).await
     }
 
     /// Create a model from a Modelfile with streaming progress, which current servers refuse
@@ -284,6 +272,17 @@ impl ModelsApi {
             response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
 
         Ok(running_models)
+    }
+}
+
+/// Wait until an operation is done, whether or not the server reports its progress.
+///
+/// Dropping a progress stream would cancel the operation, so it is followed to its end.
+async fn finish(response: Response, stream: bool) -> Result<()> {
+    if stream {
+        ProgressStream::new(expect_success(response).await?).wait().await
+    } else {
+        ProgressUpdate::read_final(response).await.map(|_| ())
     }
 }
 
@@ -497,7 +496,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/pull"))
             .and(body_json(&expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"status":"success"}"#))
             .mount(&mock_server)
             .await;
 
@@ -509,6 +508,33 @@ mod tests {
 
         let result = ModelsApi::pull_model(&http_client, "llama3:latest", true).await;
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    #[allow(deprecated)]
+    async fn operations_that_stream_are_followed_to_their_end() {
+        let progress = "{\"status\":\"pulling manifest\"}\n";
+        for (rest, succeeds) in [
+            ("{\"status\":\"success\"}\n", true),
+            ("{\"error\":\"disk full\"}\n", false),
+            ("", false),
+        ] {
+            let mock_server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_string(format!("{progress}{rest}")),
+                )
+                .expect(2)
+                .mount(&mock_server)
+                .await;
+            let config = ClientConfig::new(mock_server.uri()).unwrap();
+            let http_client = Arc::new(HttpClient::new(config).unwrap());
+
+            let pulled = ModelsApi::pull_model(&http_client, "llama3", true).await;
+            assert_eq!(pulled.is_ok(), succeeds, "{rest}: {pulled:?}");
+            let created = ModelsApi::create_model(&http_client, "mario", "FROM llama3", true).await;
+            assert_eq!(created.is_ok(), succeeds, "{rest}: {created:?}");
+        }
     }
 
     #[tokio::test]
@@ -553,7 +579,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/create"))
             .and(body_json(&expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"status":"success"}"#))
             .mount(&mock_server)
             .await;
 
