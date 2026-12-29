@@ -47,7 +47,7 @@ fields that Ollama documents, and their `extra` method sends any other.
 | Text completions | `POST /v1/completions` | `openai().completion`, `completion_stream` | Streaming and non-streaming | Implemented |
 | Embeddings | `POST /v1/embeddings` | `openai().embeddings` | Non-streaming; vectors as numbers | Implemented |
 | Models | `GET /v1/models`, `GET /v1/models/{model}` | `openai().models`, `openai().model` | Non-streaming | Implemented |
-| Responses | `POST /v1/responses` | `openai().response`, `response_stream` | Streaming and non-streaming | Implemented |
+| Responses | `POST /v1/responses` | `openai().response`, `response_stream` | Streaming and non-streaming; [failures arrive as events](configuration.md#streaming-behavior) | Implemented |
 | Speech | `POST /v1/audio/speech` | `openai().speech`, `speech_stream` | Whole or in pieces | Implemented |
 | Transcription | `POST /v1/audio/transcriptions` | `openai().transcribe`, `transcribe_stream` | Streaming and non-streaming | Implemented |
 | Translation | `POST /v1/audio/translations` | `openai().translate`, `translate_stream` | Streaming and non-streaming | Implemented |

@@ -232,11 +232,11 @@ impl PullProgress {
         }
     }
 
-    /// Check if the pull is complete
+    /// Check if the whole pull is complete, which only its last update reports
+    ///
+    /// An update whose `completed` equals its `total` ends one layer, not the pull.
     pub fn is_complete(&self) -> bool {
-        self.status.to_lowercase().contains("success")
-            || self.status.to_lowercase().contains("complete")
-            || (self.completed.is_some() && self.total.is_some() && self.completed == self.total)
+        self.status == "success"
     }
 }
 
@@ -466,6 +466,7 @@ mod tests {
 
         assert_eq!(progress.percentage(), Some(50.0));
         assert!(!progress.is_complete());
+        assert!(!PullProgress { completed: Some(1000), ..progress }.is_complete());
 
         let complete_progress = PullProgress {
             status: "success".to_string(),

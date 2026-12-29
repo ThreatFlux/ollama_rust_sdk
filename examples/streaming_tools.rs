@@ -115,20 +115,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut tool_calls = Vec::new();
 
     while let Some(chunk) = stream.next().await {
-        if let Ok(response) = chunk {
-            chunks_received += 1;
+        let response = chunk?;
+        chunks_received += 1;
 
-            if !response.message.content.is_empty() {
-                print!("{}", response.message.content);
-            }
+        if !response.message.content.is_empty() {
+            print!("{}", response.message.content);
+        }
 
-            if let Some(calls) = response.message.tool_calls {
-                tool_calls.extend(calls);
-            }
+        if let Some(calls) = response.message.tool_calls {
+            tool_calls.extend(calls);
+        }
 
-            if response.done {
-                break;
-            }
+        if response.done {
+            break;
         }
     }
 
@@ -162,12 +161,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     print!("Response: ");
     while let Some(chunk) = stream.next().await {
-        if let Ok(response) = chunk {
-            print!("{}", response.message.content);
-            if response.done {
-                println!();
-                break;
-            }
+        let response = chunk?;
+        print!("{}", response.message.content);
+        if response.done {
+            println!();
+            break;
         }
     }
 

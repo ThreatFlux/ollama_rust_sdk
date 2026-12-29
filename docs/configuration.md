@@ -152,18 +152,64 @@ statuses. Use `version()` or a normal API request when the original error matter
 
 Native streams carry newline-delimited JSON and the compatible routes server-sent events. Both are
 decoded record by record, however the network splits them, with a limit of 8 MiB for one record.
-The one exception is `speech_stream()`, whose `AudioStream` passes on raw audio bytes as they arrive.
-It has no records and no final one, so only a transport error shows that the audio was cut short.
+Two of them differ from the rest.
 
-For the other streams:
+**Speech:** `speech_stream()` is not decoded. Its `AudioStream` passes on raw audio bytes as they
+arrive. It has no records and no final one, so only a transport error shows that the audio was cut
+short.
+
+**Responses:** `response_stream()` reports a failure as an event. Its final event is
+`response.completed`, `response.failed` or `response.incomplete`, and all three arrive as `Ok` items,
+because a failed or incomplete response still carries the output so far. Checking for `Err` alone
+would accept such a reply, so look at the final event before using the text:
+
+```rust
+use futures_util::StreamExt;
+use ollama_rust_sdk::{OllamaClient, OllamaError, Result, models::responses::ResponsesRequest};
+
+async fn answer(client: &OllamaClient, request: ResponsesRequest) -> Result<String> {
+    let mut events = client.openai().response_stream(request).await?;
+    let mut last = None;
+    while let Some(event) = events.next().await {
+        // Transport errors, and a stream without a final event
+        last = Some(event?);
+    }
+    // The final event, which tells whether the text can be used
+    let last = last.unwrap_or_default();
+    let response = last.response.unwrap_or_default();
+    match last.event_type.as_str() {
+        "response.completed" => Ok(response.output_text()),
+        "response.incomplete" => Err(OllamaError::StreamError(format!(
+            "the reply is incomplete: {:?}",
+            response.incomplete_details
+        ))),
+        _ => Err(OllamaError::StreamError(format!("the reply failed: {:?}", response.error))),
+    }
+}
+```
+
+A response that was not streamed has the same outcome in its `status`, which is `completed`, `failed`
+or `incomplete`.
+
+For all other streams, and up to its final event also for `response_stream()`:
 
 - A request that the server refuses fails before the stream starts, with the server's message.
 - An error that the server reports later arrives as a `StreamError` item, and the stream ends.
-- A stream that closes before its final record also ends with a `StreamError`, so output that was cut
-  short never passes for a complete reply.
+- A stream that closes before its final record also ends with a `StreamError`, so a lost connection
+  never passes for a complete reply.
 - `collect_response()` joins content, thinking, tool calls and log probabilities of all chunks.
 - `ProgressStream::wait()` follows a creation or push to its end, which must report success. Without
   progress updates, `create`, `push_model` and `pull_model` also succeed only on that status.
+
+A web search that the messages route ran by itself can fail while the reply succeeds. The reply then
+holds a `web_search_tool_result` block, a `ContentBlock::Other`, whose content has the type
+`web_search_tool_result_error`.
+
+A reply that reached its token limit is no error on any route. The native routes say so with the
+`done_reason` `length`, chat completions and completions with the `finish_reason` `length`, and
+messages with the `stop_reason` `max_tokens`. Ollama 0.40 reports it as `completed` on the Responses
+route, so compare `usage.output_tokens` with the limit there. Transcriptions and translations, whose
+limit the server sets, don't report it at all.
 
 Applications should handle an error item after a stream was created, and stop consuming when their
 own deadline or cancellation signal fires.
@@ -173,9 +219,11 @@ own deadline or cancellation signal fires.
 | Value | Sent as | Effect |
 | --- | --- | --- |
 | No `keep_alive` | Nothing | The server's default, five minutes unless it was configured |
-| `KeepAlive::Seconds(n)`, `Duration("10m")` | `n`, `"10m"` | Stays loaded that long after the request |
+| `KeepAlive::Seconds(n)`, `Duration("10m")` | `n`, `"10m"` | Expires that long after the request |
 | `KeepAlive::Never` | `0` | Unloads after the request |
-| `KeepAlive::Forever` | `-1` | Stays loaded until the server stops |
+| `KeepAlive::Forever` | `-1` | Never expires |
+
+Whatever the value, the server may unload an idle model earlier to make room for another one.
 
 ## Cargo features and TLS
 

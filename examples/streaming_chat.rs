@@ -62,8 +62,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             Err(e) => {
-                eprintln!("\nStream error: {e}");
-                break;
+                // What was printed so far is not a complete answer.
+                println!();
+                return Err(e.into());
             }
         }
     }

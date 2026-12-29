@@ -121,7 +121,34 @@ impl OpenAiApi {
 
     /// Get a response, event by event
     ///
-    /// A response that fails after the stream started ends it with a `response.failed` event.
+    /// The stream ends with a `response.completed`, `response.failed` or `response.incomplete` event.
+    /// The last two are items like any other and not errors, because they carry the output so far.
+    /// Check the type of the final event before you use the text:
+    ///
+    /// ```no_run
+    /// use futures_util::StreamExt;
+    /// use ollama_rust_sdk::{OllamaClient, OllamaError, Result, models::responses::ResponsesRequest};
+    ///
+    /// async fn answer(client: &OllamaClient, request: ResponsesRequest) -> Result<String> {
+    ///     let mut events = client.openai().response_stream(request).await?;
+    ///     let mut last = None;
+    ///     while let Some(event) = events.next().await {
+    ///         // Transport errors, and a stream without a final event
+    ///         last = Some(event?);
+    ///     }
+    ///     // The final event, which tells whether the text can be used
+    ///     let last = last.unwrap_or_default();
+    ///     let response = last.response.unwrap_or_default();
+    ///     match last.event_type.as_str() {
+    ///         "response.completed" => Ok(response.output_text()),
+    ///         "response.incomplete" => Err(OllamaError::StreamError(format!(
+    ///             "the reply is incomplete: {:?}",
+    ///             response.incomplete_details
+    ///         ))),
+    ///         _ => Err(OllamaError::StreamError(format!("the reply failed: {:?}", response.error))),
+    ///     }
+    /// }
+    /// ```
     ///
     /// # Errors
     /// Returns an error if the HTTP request fails or the server returns an error.

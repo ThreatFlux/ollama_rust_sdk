@@ -161,9 +161,9 @@ impl OllamaClient {
         ModelsApi::show_model(&self.http_client, name).await
     }
 
-    /// Get information about a specific model, including its large fields
+    /// Get information about a specific model, with its whole vocabulary in the metadata
     ///
-    /// The metadata then holds the model's whole vocabulary, so expect a large reply.
+    /// Expect a large reply. The list of tensors that the server adds is not kept.
     pub async fn show_model_verbose(&self, name: &str) -> Result<ModelInfo> {
         let request = ShowRequest { name: name.to_string(), verbose: Some(true) };
         ModelsApi::show(&self.http_client, request).await
@@ -175,6 +175,9 @@ impl OllamaClient {
     }
 
     /// Pull a model with streaming progress updates
+    ///
+    /// Read the stream to its end: the model is there only after the update whose `status` is
+    /// `success`, and dropping the stream earlier cancels the pull.
     pub async fn pull_model_stream(
         &self,
         name: &str,
@@ -255,6 +258,8 @@ impl OllamaClient {
     }
 
     /// Copy a model
+    ///
+    /// The server copies what it has: parts of the model that were not pulled are left out.
     pub async fn copy_model(&self, source: &str, destination: &str) -> Result<()> {
         ModelsApi::copy_model(&self.http_client, source, destination).await
     }

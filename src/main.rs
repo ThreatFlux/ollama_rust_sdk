@@ -130,13 +130,8 @@ async fn handle_generate(
     if stream {
         let mut stream = builder.stream().await?;
         while let Some(chunk) = stream.next().await {
-            match chunk {
-                Ok(response) => {
-                    print!("{}", response.response);
-                    io::stdout().flush()?;
-                }
-                Err(e) => eprintln!("Stream error: {e}"),
-            }
+            print!("{}", chunk?.response);
+            io::stdout().flush()?;
         }
         println!();
     } else {

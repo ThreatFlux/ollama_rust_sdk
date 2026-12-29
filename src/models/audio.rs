@@ -120,10 +120,13 @@ impl std::fmt::Debug for TranscriptionRequest {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Transcription {
-    /// The whole text
+    /// The text of all parts
+    ///
+    /// The server limits the text of a part by its length in seconds, and doesn't say when it cut
+    /// one short.
     pub text: String,
 
-    /// English name of the language, if the request named one
+    /// English name of the text's language, if the request named one or asked for a translation
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
 
