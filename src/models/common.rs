@@ -207,7 +207,7 @@ impl Tool {
 }
 
 /// Tool call made by the model
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToolCall {
     /// Tool call ID (optional - some models don't provide this)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -222,8 +222,12 @@ pub struct ToolCall {
 }
 
 /// Function call details
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FunctionCall {
+    /// Position of this call among the calls of one message
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
+
     /// Function name
     pub name: String,
 
@@ -262,6 +266,45 @@ mod arguments_serde {
             }
             other => Ok(other),
         }
+    }
+}
+
+/// Whether and how much a thinking model reasons before it answers
+///
+/// Leave the request's `think` unset to use the model's default. The values that a model supports
+/// are in the `thinking` field of its [`ModelInfo`](crate::models::model_info::ModelInfo).
+///
+/// ```
+/// use ollama_rust_sdk::models::common::Think;
+///
+/// assert_eq!(Think::from(true), Think::Enabled(true));
+/// assert_eq!(Think::from("high"), Think::Level("high".to_string()));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+#[non_exhaustive]
+pub enum Think {
+    /// Turn thinking on or off
+    Enabled(bool),
+    /// Think at a level that the model defines, such as "low" or "high"
+    Level(String),
+}
+
+impl From<bool> for Think {
+    fn from(enabled: bool) -> Self {
+        Self::Enabled(enabled)
+    }
+}
+
+impl From<&str> for Think {
+    fn from(level: &str) -> Self {
+        Self::Level(level.to_string())
+    }
+}
+
+impl From<String> for Think {
+    fn from(level: String) -> Self {
+        Self::Level(level)
     }
 }
 
@@ -462,6 +505,7 @@ mod tests {
     #[test]
     fn test_function_call_arguments_serialization() {
         let function_call = FunctionCall {
+            index: None,
             name: "test_function".to_string(),
             arguments: serde_json::json!({"param": "value"}),
         };
@@ -498,6 +542,7 @@ mod tests {
             id: Some("call_456".to_string()),
             tool_type: Some("function".to_string()),
             function: FunctionCall {
+                index: None,
                 name: "get_weather".to_string(),
                 arguments: serde_json::json!({"location": "New York"}),
             },

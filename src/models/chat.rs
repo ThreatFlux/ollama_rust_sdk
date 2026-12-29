@@ -1,15 +1,16 @@
 //! Chat API request and response models
 
-use crate::models::common::{KeepAlive, Options, ResponseFormat, Tool, ToolCall};
+use crate::models::common::{KeepAlive, Options, ResponseFormat, Think, Tool, ToolCall};
 use serde::{Deserialize, Serialize};
 
 /// Role of a message in a chat conversation
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MessageRole {
     /// System message that provides context
     System,
     /// User message
+    #[default]
     User,
     /// Assistant/AI response
     Assistant,
@@ -29,13 +30,18 @@ impl std::fmt::Display for MessageRole {
 }
 
 /// A message in a chat conversation
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ChatMessage {
     /// Role of the message sender
     pub role: MessageRole,
 
     /// Content of the message
+    #[serde(default)]
     pub content: String,
+
+    /// What a thinking model reasoned before the content
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
 
     /// Images associated with the message (for multimodal models)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,6 +51,10 @@ pub struct ChatMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,
 
+    /// Name of the tool that produced the content (for tool response messages)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+
     /// Tool call ID (for tool response messages)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
@@ -53,35 +63,17 @@ pub struct ChatMessage {
 impl ChatMessage {
     /// Create a new system message
     pub fn system<S: Into<String>>(content: S) -> Self {
-        Self {
-            role: MessageRole::System,
-            content: content.into(),
-            images: None,
-            tool_calls: None,
-            tool_call_id: None,
-        }
+        Self { role: MessageRole::System, content: content.into(), ..Self::default() }
     }
 
     /// Create a new user message
     pub fn user<S: Into<String>>(content: S) -> Self {
-        Self {
-            role: MessageRole::User,
-            content: content.into(),
-            images: None,
-            tool_calls: None,
-            tool_call_id: None,
-        }
+        Self { role: MessageRole::User, content: content.into(), ..Self::default() }
     }
 
     /// Create a new assistant message
     pub fn assistant<S: Into<String>>(content: S) -> Self {
-        Self {
-            role: MessageRole::Assistant,
-            content: content.into(),
-            images: None,
-            tool_calls: None,
-            tool_call_id: None,
-        }
+        Self { role: MessageRole::Assistant, content: content.into(), ..Self::default() }
     }
 
     /// Create a new tool message
@@ -89,10 +81,27 @@ impl ChatMessage {
         Self {
             role: MessageRole::Tool,
             content: content.into(),
-            images: None,
-            tool_calls: None,
             tool_call_id: Some(tool_call_id.into()),
+            ..Self::default()
         }
+    }
+
+    /// Create a tool message that names the tool, as Ollama's tool-calling guide shows
+    ///
+    /// Add [`with_tool_call_id`](Self::with_tool_call_id) when the call has an ID.
+    pub fn tool_result<N: Into<String>, S: Into<String>>(tool_name: N, content: S) -> Self {
+        Self {
+            role: MessageRole::Tool,
+            content: content.into(),
+            tool_name: Some(tool_name.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Set the ID of the tool call that this message answers
+    pub fn with_tool_call_id<S: Into<String>>(mut self, tool_call_id: S) -> Self {
+        self.tool_call_id = Some(tool_call_id.into());
+        self
     }
 
     /// Add images to the message
@@ -137,9 +146,13 @@ pub struct ChatRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<Tool>>,
 
-    /// Tool choice strategy
+    /// Tool choice strategy, which Ollama's native chat endpoint ignores
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_choice: Option<ToolChoice>,
+
+    /// Whether and how much the model thinks before it answers
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub think: Option<Think>,
 }
 
 /// Tool choice strategy
@@ -213,15 +226,21 @@ impl ChatRequest {
         self
     }
 
-    /// Set tool choice strategy
+    /// Set tool choice strategy, which Ollama's native chat endpoint ignores
     pub fn tool_choice(mut self, choice: ToolChoice) -> Self {
         self.tool_choice = Some(choice);
+        self
+    }
+
+    /// Set whether and how much the model thinks before it answers
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.think = Some(think.into());
         self
     }
 }
 
 /// Response from chat completion
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ChatResponse {
     /// The model that was used
     pub model: String,
@@ -261,6 +280,11 @@ impl ChatResponse {
     /// Get the assistant's response content
     pub fn content(&self) -> &str {
         &self.message.content
+    }
+
+    /// Get what the model reasoned before the content, if it returned any
+    pub fn thinking(&self) -> Option<&str> {
+        self.message.thinking.as_deref()
     }
 
     /// Check if the message has tool calls
@@ -323,5 +347,70 @@ mod tests {
         assert_eq!(MessageRole::User.to_string(), "user");
         assert_eq!(MessageRole::Assistant.to_string(), "assistant");
         assert_eq!(MessageRole::Tool.to_string(), "tool");
+    }
+
+    #[test]
+    fn a_tool_calling_turn_survives_the_round_trip() {
+        // The follow-up request of Ollama's tool-calling guide.
+        let messages = serde_json::json!([
+            {"role": "user", "content": "What is the temperature in New York and London?"},
+            {
+                "role": "assistant",
+                "content": "",
+                "thinking": "I need both temperatures.",
+                "tool_calls": [
+                    {
+                        "type": "function",
+                        "function": {
+                            "index": 0,
+                            "name": "get_temperature",
+                            "arguments": {"city": "New York"}
+                        }
+                    },
+                    {
+                        "id": "call_2",
+                        "function": {
+                            "index": 1,
+                            "name": "get_temperature",
+                            "arguments": {"city": "London"}
+                        }
+                    }
+                ]
+            },
+            {"role": "tool", "tool_name": "get_temperature", "content": "22°C"},
+            {
+                "role": "tool",
+                "tool_name": "get_temperature",
+                "content": "15°C",
+                "tool_call_id": "call_2"
+            }
+        ]);
+        let parsed: Vec<ChatMessage> = serde_json::from_value(messages.clone()).unwrap();
+        assert_eq!(parsed[1].tool_calls.as_ref().unwrap()[1].function.index, Some(1));
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), messages);
+
+        let built = [
+            ChatMessage::tool_result("get_temperature", "22°C"),
+            ChatMessage::tool_result("get_temperature", "15°C").with_tool_call_id("call_2"),
+        ];
+        assert_eq!(
+            serde_json::to_value(built).unwrap(),
+            serde_json::json!(messages.as_array().unwrap()[2..])
+        );
+    }
+
+    #[test]
+    fn a_message_without_content_is_accepted() {
+        let message: ChatMessage = serde_json::from_str(r#"{"role":"assistant"}"#).unwrap();
+        assert_eq!(message.content, "");
+    }
+
+    #[test]
+    fn think_is_a_boolean_or_a_level_and_absent_by_default() {
+        let wire = |request: ChatRequest| serde_json::to_value(request).unwrap();
+        assert!(wire(ChatRequest::new("qwen3")).get("think").is_none());
+        assert_eq!(wire(ChatRequest::new("qwen3").think(false))["think"], false);
+        assert_eq!(wire(ChatRequest::new("gpt-oss").think("low"))["think"], "low");
+        assert!(serde_json::from_str::<Think>("75").is_err());
     }
 }

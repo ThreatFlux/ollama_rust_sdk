@@ -4,7 +4,7 @@ use crate::{
     api::generate::GenerateApi,
     error::Result,
     models::{
-        common::{KeepAlive, Options, ResponseFormat},
+        common::{KeepAlive, Options, ResponseFormat, Think},
         generation::{GenerateRequest, GenerateResponse},
     },
     streaming::stream::GenerateStream,
@@ -103,6 +103,14 @@ impl GenerateBuilder {
     /// Set raw mode
     pub fn raw(mut self, raw: bool) -> Self {
         self.request.raw = Some(raw);
+        self
+    }
+
+    /// Set whether and how much the model thinks before it answers
+    ///
+    /// Pass a boolean or a level that the model defines, such as "low" or "high".
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.request.think = Some(think.into());
         self
     }
 

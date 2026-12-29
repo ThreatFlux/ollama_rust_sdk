@@ -1,6 +1,6 @@
 //! Generation API request and response models
 
-use crate::models::common::{KeepAlive, Options, ResponseFormat};
+use crate::models::common::{KeepAlive, Options, ResponseFormat, Think};
 use serde::{Deserialize, Serialize};
 
 /// Request for text generation
@@ -47,6 +47,10 @@ pub struct GenerateRequest {
     /// Images to include with the prompt (for multimodal models)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub images: Option<Vec<String>>,
+
+    /// Whether and how much the model thinks before it answers
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub think: Option<Think>,
 }
 
 impl GenerateRequest {
@@ -84,16 +88,26 @@ impl GenerateRequest {
         self.keep_alive = Some(keep_alive);
         self
     }
+
+    /// Set whether and how much the model thinks before it answers
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.think = Some(think.into());
+        self
+    }
 }
 
 /// Response from text generation
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GenerateResponse {
     /// The model that was used
     pub model: String,
 
     /// The generated response text
     pub response: String,
+
+    /// What a thinking model reasoned before the response
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
 
     /// Whether this is the final response
     pub done: bool,
@@ -196,6 +210,7 @@ mod tests {
             prompt_eval_duration: Some(1_000_000_000), // 1 second
             eval_count: Some(20),
             eval_duration: Some(1_000_000_000), // 1 second
+            ..Default::default()
         };
 
         assert_eq!(response.prompt_eval_rate(), Some(10.0));

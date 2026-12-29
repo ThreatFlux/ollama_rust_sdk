@@ -5,7 +5,7 @@ use crate::{
     error::Result,
     models::{
         chat::{ChatMessage, ChatRequest, ChatResponse, ToolChoice},
-        common::{KeepAlive, Options, ResponseFormat, Tool},
+        common::{KeepAlive, Options, ResponseFormat, Think, Tool},
     },
     streaming::stream::ChatStream,
     utils::http::HttpClient,
@@ -119,6 +119,14 @@ impl ChatBuilder {
         self
     }
 
+    /// Set whether and how much the model thinks before it answers
+    ///
+    /// Pass a boolean or a level that the model defines, such as "low" or "high".
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.request.think = Some(think.into());
+        self
+    }
+
     /// Set keep alive
     pub fn keep_alive(mut self, keep_alive: KeepAlive) -> Self {
         self.request.keep_alive = Some(keep_alive);
@@ -131,7 +139,7 @@ impl ChatBuilder {
         self
     }
 
-    /// Set tool choice strategy
+    /// Set tool choice strategy, which Ollama's native chat endpoint ignores
     pub fn tool_choice(mut self, choice: ToolChoice) -> Self {
         self.request.tool_choice = Some(choice);
         self

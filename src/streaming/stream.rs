@@ -27,13 +27,16 @@ impl GenerateStream {
     pub async fn collect_response(mut self) -> Result<GenerateResponse> {
         let mut final_response = None;
         let mut full_text = String::new();
+        let mut thinking = String::new();
 
         while let Some(chunk) = self.next().await {
             let mut response = chunk?;
             full_text.push_str(&response.response);
+            thinking.push_str(response.thinking.as_deref().unwrap_or_default());
 
             if response.done {
                 response.response = full_text;
+                response.thinking = (!thinking.is_empty()).then_some(thinking);
                 final_response = Some(response);
                 break;
             }
@@ -68,20 +71,23 @@ impl ChatStream {
 
     /// Collect all responses into a single response
     ///
-    /// Content is joined and tool calls are gathered in the order they arrived, because models
+    /// Content and thinking are joined and tool calls are gathered in the order they arrived, because models
     /// usually send them before the final message. Everything else comes from the final message.
     pub async fn collect_response(mut self) -> Result<ChatResponse> {
         let mut final_response = None;
         let mut full_content = String::new();
+        let mut thinking = String::new();
         let mut tool_calls = Vec::new();
 
         while let Some(chunk) = self.next().await {
             let mut response = chunk?;
             full_content.push_str(&response.message.content);
+            thinking.push_str(response.message.thinking.as_deref().unwrap_or_default());
             tool_calls.extend(response.message.tool_calls.take().unwrap_or_default());
 
             if response.done {
                 response.message.content = full_content;
+                response.message.thinking = (!thinking.is_empty()).then_some(thinking);
                 response.message.tool_calls = (!tool_calls.is_empty()).then_some(tool_calls);
                 final_response = Some(response);
                 break;
@@ -143,6 +149,7 @@ mod tests {
             prompt_eval_duration: Some(200),
             eval_count: Some(10),
             eval_duration: Some(300),
+            ..Default::default()
         };
 
         let mock_stream = stream::iter(vec![Ok(response.clone())]);
@@ -163,26 +170,14 @@ mod tests {
             model: "test-model".to_string(),
             response: "Hello".to_string(),
             done: false,
-            context: None,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let chunk2 = GenerateResponse {
             model: "test-model".to_string(),
             response: " world".to_string(),
             done: false,
-            context: None,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let final_chunk = GenerateResponse {
@@ -196,6 +191,7 @@ mod tests {
             prompt_eval_duration: Some(200),
             eval_count: Some(15),
             eval_duration: Some(800),
+            ..Default::default()
         };
 
         let mock_stream = stream::iter(vec![Ok(chunk1), Ok(chunk2), Ok(final_chunk)]);
@@ -217,13 +213,7 @@ mod tests {
             model: "test-model".to_string(),
             response: "Hello".to_string(),
             done: false,
-            context: None,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let error = OllamaError::StreamError("Connection lost".to_string());
@@ -253,9 +243,7 @@ mod tests {
             message: ChatMessage {
                 role: MessageRole::Assistant,
                 content: "Hello world".to_string(),
-                images: None,
-                tool_calls: None,
-                tool_call_id: None,
+                ..Default::default()
             },
             done: true,
             total_duration: Some(1000),
@@ -284,17 +272,10 @@ mod tests {
             message: ChatMessage {
                 role: MessageRole::Assistant,
                 content: "Hello".to_string(),
-                images: None,
-                tool_calls: None,
-                tool_call_id: None,
+                ..Default::default()
             },
             done: false,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let chunk2 = ChatResponse {
@@ -303,16 +284,10 @@ mod tests {
                 role: MessageRole::Assistant,
                 content: " world".to_string(),
                 images: Some(vec!["image1".to_string()]),
-                tool_calls: None,
-                tool_call_id: None,
+                ..Default::default()
             },
             done: false,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let final_chunk = ChatResponse {
@@ -321,8 +296,8 @@ mod tests {
                 role: MessageRole::Assistant,
                 content: "!".to_string(),
                 images: Some(vec!["image2".to_string()]),
-                tool_calls: None,
                 tool_call_id: Some("call123".to_string()),
+                ..Default::default()
             },
             done: true,
             total_duration: Some(1500),
@@ -353,17 +328,10 @@ mod tests {
             message: ChatMessage {
                 role: MessageRole::Assistant,
                 content: "Hello".to_string(),
-                images: None,
-                tool_calls: None,
-                tool_call_id: None,
+                ..Default::default()
             },
             done: false,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let error = OllamaError::StreamError("Connection lost".to_string());
@@ -392,13 +360,7 @@ mod tests {
             model: "test-model".to_string(),
             response: "chunk1".to_string(),
             done: false,
-            context: None,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let response2 = GenerateResponse {
@@ -412,6 +374,7 @@ mod tests {
             prompt_eval_duration: Some(200),
             eval_count: Some(10),
             eval_duration: Some(300),
+            ..Default::default()
         };
 
         let mock_stream = stream::iter(vec![Ok(response1), Ok(response2)]);
@@ -436,17 +399,10 @@ mod tests {
             message: ChatMessage {
                 role: MessageRole::Assistant,
                 content: "chunk1".to_string(),
-                images: None,
-                tool_calls: None,
-                tool_call_id: None,
+                ..Default::default()
             },
             done: false,
-            total_duration: None,
-            load_duration: None,
-            prompt_eval_count: None,
-            prompt_eval_duration: None,
-            eval_count: None,
-            eval_duration: None,
+            ..Default::default()
         };
 
         let response2 = ChatResponse {
@@ -454,9 +410,7 @@ mod tests {
             message: ChatMessage {
                 role: MessageRole::Assistant,
                 content: "chunk2".to_string(),
-                images: None,
-                tool_calls: None,
-                tool_call_id: None,
+                ..Default::default()
             },
             done: true,
             total_duration: Some(1500),
@@ -488,6 +442,38 @@ mod tests {
             .map(|record| Ok(serde_json::from_value(record.clone()).unwrap()))
             .collect();
         ChatStream::new(Box::pin(stream::iter(records)))
+    }
+
+    #[tokio::test]
+    async fn collecting_joins_thinking_and_leaves_it_unset_without_any() {
+        let chat = chat_records(&[
+            serde_json::json!({"model": "qwen3", "done": false,
+                "message": {"role": "assistant", "content": "", "thinking": "Two "}}),
+            serde_json::json!({"model": "qwen3", "done": false,
+                "message": {"role": "assistant", "content": "", "thinking": "primes."}}),
+            serde_json::json!({"model": "qwen3", "done": true,
+                "message": {"role": "assistant", "content": "5"}}),
+        ]);
+        let collected = chat.collect_response().await.unwrap();
+        assert_eq!(collected.thinking(), Some("Two primes."));
+        assert_eq!(collected.content(), "5");
+
+        let generate = |thinking: Option<&str>| {
+            let records = [
+                GenerateResponse {
+                    thinking: thinking.map(str::to_string),
+                    ..GenerateResponse::default()
+                },
+                GenerateResponse {
+                    response: "5".to_string(),
+                    done: true,
+                    ..GenerateResponse::default()
+                },
+            ];
+            GenerateStream::new(Box::pin(stream::iter(records.map(Ok)))).collect_response()
+        };
+        assert_eq!(generate(Some("hm")).await.unwrap().thinking.as_deref(), Some("hm"));
+        assert_eq!(generate(None).await.unwrap().thinking, None);
     }
 
     #[tokio::test]
