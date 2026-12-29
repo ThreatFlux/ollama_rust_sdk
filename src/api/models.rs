@@ -15,7 +15,7 @@ use crate::{
         ndjson::NdjsonStream,
         progress::{ProgressStream, ProgressUpdate},
     },
-    utils::http::{HttpClient, expect_success, read_json},
+    utils::http::{HttpClient, expect_success},
 };
 use std::sync::Arc;
 
@@ -83,19 +83,11 @@ impl ModelsApi {
         let request = PullRequest { name: name.to_string(), stream: Some(stream), insecure: None };
 
         let response = http_client.post("api/pull").json(&request).send().await?;
-
-        if !response.status().is_success() {
-            return Err(OllamaError::ServerError {
-                status: response.status().as_u16(),
-                message: response.text().await.unwrap_or_default(),
-            });
+        if stream {
+            expect_success(response).await?;
+        } else {
+            ProgressUpdate::read_final(response).await?;
         }
-
-        if !stream {
-            let _: serde_json::Value =
-                response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
-        }
-
         Ok(())
     }
 
@@ -127,7 +119,8 @@ impl ModelsApi {
         mut request: CreateModelRequest,
     ) -> Result<ProgressUpdate> {
         request.stream = Some(false);
-        read_json(http_client.post("api/create").json(&request).send().await?).await
+        ProgressUpdate::read_final(http_client.post("api/create").json(&request).send().await?)
+            .await
     }
 
     /// Create a model from an existing model or from uploaded files, with progress updates
@@ -214,7 +207,7 @@ impl ModelsApi {
         mut request: PushRequest,
     ) -> Result<ProgressUpdate> {
         request.stream = Some(false);
-        read_json(http_client.post("api/push").json(&request).send().await?).await
+        ProgressUpdate::read_final(http_client.post("api/push").json(&request).send().await?).await
     }
 
     /// Publish a model to its registry, with progress updates
@@ -475,7 +468,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/pull"))
             .and(body_json(&expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"status":"success"}"#))
             .mount(&mock_server)
             .await;
 

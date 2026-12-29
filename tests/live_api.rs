@@ -4,7 +4,7 @@
 //! "Ollama Integration Tests" workflow. `OLLAMA_BASE_URL` selects the server. They load, create and
 //! delete models, so run them on one thread: `cargo test --test live_api -- --test-threads=1`.
 
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use ollama_rust_sdk::{
     ClientConfig, CreateModelRequest, OllamaClient, OllamaError,
     models::{
@@ -16,9 +16,7 @@ use ollama_rust_sdk::{
     },
 };
 use serde_json::{Value, json};
-use std::time::Duration;
-
-const CREATED_MODEL: &str = "ollama-rust-sdk-live-test";
+use std::{panic::AssertUnwindSafe, time::Duration};
 
 /// The client and model to test with, or `None` when no live server was configured.
 fn live() -> Option<(OllamaClient, String)> {
@@ -54,9 +52,26 @@ async fn uploads_a_blob_and_finds_it() {
 #[tokio::test]
 async fn creates_a_model_from_another_and_deletes_it() {
     let Some((client, model)) = live() else { return };
+    // The name is new in each run, so this never touches a model that someone else created.
+    let created = format!("ollama-rust-sdk-live-test-{}", uuid::Uuid::new_v4().simple());
+
+    // Delete the model even when a check on it fails, and then report that failure.
+    let checks = AssertUnwindSafe(check_created_model(&client, &model, &created));
+    let outcome = checks.catch_unwind().await;
+    let deleted = client.delete_model(&created).await;
+    if let Err(failure) = outcome {
+        std::panic::resume_unwind(failure);
+    }
+    deleted.unwrap();
+
+    let refused = client.create(CreateModelRequest::new(&created)).await;
+    assert!(matches!(refused, Err(OllamaError::ServerError { status: 400, .. })), "{refused:?}");
+}
+
+async fn check_created_model(client: &OllamaClient, model: &str, created: &str) {
     let request = |system: &str| {
-        CreateModelRequest::new(CREATED_MODEL)
-            .from_model(&model)
+        CreateModelRequest::new(created)
+            .from_model(model)
             .system(system)
             .parameter("temperature", 0.1)
     };
@@ -65,13 +80,16 @@ async fn creates_a_model_from_another_and_deletes_it() {
     assert!(update.is_success(), "{update:?}");
     client.create_stream(request("Answer in Dutch.")).await.unwrap().wait().await.unwrap();
 
-    let info = client.show_model(CREATED_MODEL).await.unwrap();
+    let info = client.show_model(created).await.unwrap();
     assert_eq!(info.system.as_deref(), Some("Answer in Dutch."));
     assert!(info.parameters.unwrap().contains("temperature"));
-    client.delete_model(CREATED_MODEL).await.unwrap();
+}
 
-    let refused = client.create(CreateModelRequest::new(CREATED_MODEL)).await;
-    assert!(matches!(refused, Err(OllamaError::ServerError { status: 400, .. })), "{refused:?}");
+/// Context length of the model if it is loaded, whatever else the server runs.
+async fn running_context(client: &OllamaClient, model: &str) -> Option<u64> {
+    let running = client.list_running_models().await.unwrap().models;
+    let loaded = running.into_iter().find(|running| running.name.starts_with(model))?;
+    Some(loaded.context_length.expect("a loaded model has a context length"))
 }
 
 #[tokio::test]
@@ -115,11 +133,11 @@ async fn keep_alive_decides_whether_the_model_stays_loaded() {
     };
 
     generate(KeepAlive::Forever).await.unwrap();
-    assert!(!client.list_running_models().await.unwrap().models.is_empty());
+    assert!(running_context(&client, &model).await.is_some());
 
     generate(KeepAlive::Never).await.unwrap();
     for _ in 0..40 {
-        if client.list_running_models().await.unwrap().models.is_empty() {
+        if running_context(&client, &model).await.is_none() {
             return;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -161,8 +179,7 @@ async fn model_details_name_capabilities_and_context_length() {
     assert!(info.context_length().unwrap() > 0);
 
     client.generate().model(&model).prompt("Hi").max_tokens(1).send().await.unwrap();
-    let running = client.list_running_models().await.unwrap().models;
-    assert!(running[0].context_length.unwrap() > 0, "{running:?}");
+    assert!(running_context(&client, &model).await.unwrap() > 0);
 }
 
 #[tokio::test]

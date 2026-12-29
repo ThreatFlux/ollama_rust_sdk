@@ -9,7 +9,9 @@ use std::{
 };
 
 /// Longest line accepted from a stream. This is the limit of Ollama's own client.
-const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+///
+/// It also limits an event whose data spans several lines.
+pub(super) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 
 /// One line of a response body, without its line ending.
 #[derive(Debug, PartialEq, Eq)]

@@ -232,8 +232,9 @@ mod tests {
         let client = crate::OllamaClient::with_config(config.clone()).unwrap();
 
         for debug in [builder_debug, format!("{config:?}"), format!("{client:?}")] {
-            assert!(debug.contains("Authorization") && debug.contains("X-Tenant"), "{debug}");
-            assert!(!debug.contains("sentinel-key") && !debug.contains("hidden"), "{debug}");
+            // Leave the output out of the failure messages, because it may hold the key.
+            assert!(debug.contains("Authorization") && debug.contains("X-Tenant"));
+            assert!(!debug.contains("sentinel-key") && !debug.contains("hidden"));
         }
     }
 

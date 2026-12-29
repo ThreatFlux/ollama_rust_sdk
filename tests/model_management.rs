@@ -151,6 +151,38 @@ async fn push_reports_success_with_and_without_progress() {
 }
 
 #[tokio::test]
+async fn operations_without_progress_must_report_success() {
+    for (body, is_error_object) in [
+        (r#"{"error":"failed"}"#, true),
+        ("{}", false),
+        (r#"{"status":"writing manifest"}"#, false),
+        ("not json", false),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .expect(3)
+            .mount(&server)
+            .await;
+        let client = OllamaClient::new(server.uri()).unwrap();
+        let results = [
+            client.create(CreateModelRequest::new("mario").from_model("gemma4")).await.map(|_| ()),
+            client.push_model("example/mario").await.map(|_| ()),
+            client.pull_model("gemma4").await,
+        ];
+        for result in results {
+            match result {
+                Err(OllamaError::ServerError { status: 200, message }) if is_error_object => {
+                    assert_eq!(message, "failed");
+                }
+                Err(OllamaError::InvalidResponse(_)) if !is_error_object => {}
+                other => panic!("{body} must be refused, got {other:?}"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn push_reports_a_refused_namespace() {
     let (_server, client) = server(
         "/api/push",

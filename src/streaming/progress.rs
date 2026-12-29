@@ -1,6 +1,10 @@
 //! Progress of model creation and publishing
 
-use crate::error::{OllamaError, Result};
+use super::ndjson::error_message;
+use crate::{
+    error::{OllamaError, Result},
+    utils::http::expect_success,
+};
 use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,6 +39,27 @@ impl ProgressUpdate {
     /// A layer whose `completed` equals its `total` is done, but the operation may not be.
     pub fn is_success(&self) -> bool {
         self.status == "success"
+    }
+
+    /// Read the reply of an operation without progress updates, which must report success.
+    ///
+    /// The server can send an error object or an unfinished status under HTTP 200.
+    pub(crate) async fn read_final(response: reqwest::Response) -> Result<Self> {
+        let response = expect_success(response).await?;
+        let status = response.status().as_u16();
+        let body = response.bytes().await?;
+        if let Some(message) = error_message(&body) {
+            return Err(OllamaError::ServerError { status, message });
+        }
+        let update: Self = serde_json::from_slice(&body)
+            .map_err(|error| OllamaError::InvalidResponse(error.to_string()))?;
+        if update.is_success() {
+            return Ok(update);
+        }
+        Err(OllamaError::InvalidResponse(format!(
+            "The server did not report success, its status is \"{}\"",
+            update.status
+        )))
     }
 
     /// How much of the current layer was transferred, from 0.0 to 100.0

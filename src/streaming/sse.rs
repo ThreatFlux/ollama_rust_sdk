@@ -1,6 +1,9 @@
 //! Server-sent events, the format of the OpenAI and Anthropic compatible streams
 
-use super::{lines::Lines, ndjson::error_message};
+use super::{
+    lines::{Lines, MAX_LINE_BYTES},
+    ndjson::error_message,
+};
 use crate::error::{OllamaError, Result};
 use futures_util::Stream;
 use serde::de::DeserializeOwned;
@@ -33,6 +36,7 @@ impl<T: DeserializeOwned + 'static> EventStream<T> {
             inner: Box::pin(Events {
                 lines: Lines::new(body),
                 data: None,
+                limit: MAX_LINE_BYTES,
                 is_final,
                 finished: false,
             }),
@@ -52,15 +56,24 @@ struct Events<S, T> {
     lines: Lines<S>,
     /// Data lines of the event being read.
     data: Option<Vec<u8>>,
+    /// Most bytes that the data lines of one event may add up to.
+    limit: usize,
     is_final: fn(&T) -> bool,
     finished: bool,
 }
 
 impl<S, T> Events<S, T> {
-    fn read_line(&mut self, line: &[u8]) {
+    fn read_line(&mut self, line: &[u8]) -> Result<()> {
         // Event names repeat the type inside the data, and IDs and retry times serve reconnecting.
-        let Some(value) = line.strip_prefix(b"data:") else { return };
+        let Some(value) = line.strip_prefix(b"data:") else { return Ok(()) };
         let value = value.strip_prefix(b" ").unwrap_or(value);
+        let joined = self.data.as_ref().map_or(0, |data| data.len() + 1) + value.len();
+        if joined > self.limit {
+            return Err(OllamaError::StreamError(format!(
+                "Stream event exceeds the {} byte limit",
+                self.limit
+            )));
+        }
         match &mut self.data {
             Some(data) => {
                 data.push(b'\n');
@@ -68,6 +81,7 @@ impl<S, T> Events<S, T> {
             }
             None => self.data = Some(value.to_vec()),
         }
+        Ok(())
     }
 }
 
@@ -86,7 +100,10 @@ where
             let line = ready!(this.lines.poll_line(cx)).transpose();
             let data = match line {
                 Ok(Some(line)) if !line.bytes.is_empty() => {
-                    this.read_line(&line.bytes);
+                    if let Err(error) = this.read_line(&line.bytes) {
+                        this.finished = true;
+                        return Poll::Ready(Some(Err(error)));
+                    }
                     continue;
                 }
                 Ok(Some(_)) => match this.data.take() {
@@ -174,6 +191,33 @@ mod tests {
         let cut = events("data: {\"n\":1}\n\n", 64).await;
         assert_eq!(cut.len(), 2);
         assert!(matches!(cut[1], Err(OllamaError::StreamError(_))));
+    }
+
+    #[tokio::test]
+    async fn the_lines_of_one_event_share_a_limit() {
+        // Two lines of four bytes and the newline between them make nine.
+        for (limit, fits) in [(9, true), (8, false)] {
+            let body = b"data: [1,2\ndata: ,33]\n\ndata: [4]\n\n".to_vec();
+            let events: Vec<Result<Value>> = Events {
+                lines: Lines::new(stream::iter([Ok::<_, Infallible>(body)])),
+                data: None,
+                limit,
+                is_final: |event: &Value| *event == json!([4]),
+                finished: false,
+            }
+            .collect()
+            .await;
+            if fits {
+                assert_eq!(events[0].as_ref().unwrap(), &json!([1, 2, 33]));
+                assert_eq!(events.len(), 2);
+            } else {
+                assert_eq!(events.len(), 1);
+                assert!(matches!(
+                    &events[0],
+                    Err(OllamaError::StreamError(message)) if message.contains("8 byte limit")
+                ));
+            }
+        }
     }
 
     #[tokio::test]
