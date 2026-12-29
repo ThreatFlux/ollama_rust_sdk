@@ -6,8 +6,16 @@
 
 use futures_util::StreamExt;
 use ollama_rust_sdk::{
-    ClientConfig, CreateModelRequest, OllamaClient, OllamaError, models::common::KeepAlive,
+    ClientConfig, CreateModelRequest, OllamaClient, OllamaError,
+    models::{
+        anthropic::{InputMessage, MessagesRequest},
+        common::{KeepAlive, ResponseFormat},
+        openai::{
+            ChatCompletionMessage, ChatCompletionRequest, CompletionRequest, ResponsesRequest,
+        },
+    },
 };
+use serde_json::{Value, json};
 use std::time::Duration;
 
 const CREATED_MODEL: &str = "ollama-rust-sdk-live-test";
@@ -117,4 +125,99 @@ async fn keep_alive_decides_whether_the_model_stays_loaded() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     panic!("the model is still loaded 20 seconds after KeepAlive::Never");
+}
+
+#[tokio::test]
+async fn a_schema_shapes_the_reply_and_logprobs_describe_it() {
+    let Some((client, model)) = live() else { return };
+    let schema = json!({
+        "type": "object",
+        "properties": {"city": {"type": "string"}, "population": {"type": "integer"}},
+        "required": ["city", "population"]
+    });
+    let response = client
+        .chat()
+        .model(&model)
+        .add_user_message("Name a city and its population as JSON.")
+        .format(ResponseFormat::Schema(schema))
+        .logprobs(true)
+        .top_logprobs(2)
+        .temperature(0.0)
+        .max_tokens(100)
+        .send()
+        .await
+        .unwrap();
+    let reply: Value = serde_json::from_str(&response.message.content).unwrap();
+    assert!(reply["city"].is_string() && reply["population"].is_i64(), "{reply}");
+    let logprobs = response.logprobs.unwrap();
+    assert!(logprobs.iter().all(|token| token.top_logprobs.len() == 2), "{logprobs:?}");
+}
+
+#[tokio::test]
+async fn model_details_name_capabilities_and_context_length() {
+    let Some((client, model)) = live() else { return };
+    let info = client.show_model(&model).await.unwrap();
+    assert!(info.has_capability("completion"), "{:?}", info.capabilities);
+    assert!(info.context_length().unwrap() > 0);
+
+    client.generate().model(&model).prompt("Hi").max_tokens(1).send().await.unwrap();
+    let running = client.list_running_models().await.unwrap().models;
+    assert!(running[0].context_length.unwrap() > 0, "{running:?}");
+}
+
+#[tokio::test]
+async fn openai_routes_answer_whole_and_streamed() {
+    let Some((client, model)) = live() else { return };
+    let openai = client.openai();
+    assert!(openai.models().await.unwrap().data.iter().any(|listed| listed.id == model));
+    assert_eq!(openai.model(&model).await.unwrap().id, model);
+
+    let request = ChatCompletionRequest::new(&model)
+        .message(ChatCompletionMessage::user("Say hello."))
+        .max_completion_tokens(20);
+    let completion = openai.chat_completion(request.clone()).await.unwrap();
+    assert_ne!(completion.message().unwrap().text(), None);
+    assert!(completion.usage.unwrap().completion_tokens > 0);
+
+    let stream = openai.chat_completion_stream(request.include_usage()).await.unwrap();
+    let chunks: Vec<_> = stream.map(Result::unwrap).collect().await;
+    assert_ne!(chunks.iter().filter_map(|chunk| chunk.text()).collect::<String>(), "");
+    assert!(chunks.last().unwrap().usage.as_ref().unwrap().completion_tokens > 0);
+
+    let request = CompletionRequest::new(&model, "One, two, three,").max_tokens(8);
+    assert_ne!(openai.completion(request.clone()).await.unwrap().text(), None);
+    let pieces: Vec<_> =
+        openai.completion_stream(request).await.unwrap().map(Result::unwrap).collect().await;
+    assert_ne!(pieces.iter().filter_map(|piece| piece.text()).collect::<String>(), "");
+
+    let refused = openai.chat_completion_stream(ChatCompletionRequest::new("no-such-model")).await;
+    assert!(matches!(refused, Err(OllamaError::ServerError { status: 404, .. })));
+}
+
+#[tokio::test]
+async fn responses_answer_whole_and_streamed() {
+    let Some((client, model)) = live() else { return };
+    let request =
+        ResponsesRequest::new(&model, "Say hello.").instructions("Be brief.").max_output_tokens(40);
+    let response = client.openai().response(request.clone()).await.unwrap();
+    assert_ne!(response.output_text(), "");
+
+    let stream = client.openai().response_stream(request).await.unwrap();
+    let events: Vec<_> = stream.map(Result::unwrap).collect().await;
+    let text: String = events.iter().filter_map(|event| event.output_text_delta()).collect();
+    assert_eq!(events.last().unwrap().response.as_ref().unwrap().output_text(), text);
+}
+
+#[tokio::test]
+async fn anthropic_route_answers_whole_and_streamed() {
+    let Some((client, model)) = live() else { return };
+    let request =
+        MessagesRequest::new(&model, 20).system("Be brief.").message(InputMessage::user("Hello!"));
+    let reply = client.anthropic().message(request.clone()).await.unwrap();
+    assert_ne!(reply.text(), "");
+    assert!(reply.usage.output_tokens > 0);
+
+    let stream = client.anthropic().message_stream(request).await.unwrap();
+    let events: Vec<_> = stream.map(Result::unwrap).collect().await;
+    assert_ne!(events.iter().filter_map(|event| event.text()).collect::<String>(), "");
 }
