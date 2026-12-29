@@ -1,5 +1,6 @@
 //! Data models for the Ollama API
 
+pub mod anthropic;
 pub mod audio;
 pub mod chat;
 pub mod common;

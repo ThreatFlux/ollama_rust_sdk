@@ -2,8 +2,8 @@
 
 use crate::{
     api::{
-        blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi, openai::OpenAiApi,
-        system_one::SystemOneApi, web::WebApi,
+        anthropic::AnthropicApi, blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi,
+        openai::OpenAiApi, system_one::SystemOneApi, web::WebApi,
     },
     builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder},
     config::{ClientConfig, OLLAMA_CLOUD_URL},
@@ -290,6 +290,26 @@ impl OllamaClient {
     /// ```
     pub fn openai(&self) -> OpenAiApi {
         OpenAiApi::new(self.http_client.clone())
+    }
+
+    /// Use the Anthropic-compatible endpoint
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient,
+    ///     models::anthropic::{InputMessage, MessagesRequest},
+    /// };
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = MessagesRequest::new("gemma4", 1024)
+    ///     .message(InputMessage::user("Say hello in one sentence."));
+    /// println!("{}", client.anthropic().message(request).await?.text());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn anthropic(&self) -> AnthropicApi {
+        AnthropicApi::new(self.http_client.clone())
     }
 
     // Decision API methods
