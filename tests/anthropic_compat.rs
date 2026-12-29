@@ -219,3 +219,23 @@ async fn errors_are_reported_before_and_during_a_stream() {
         Err(OllamaError::ServerError { status: 404, message }) if message.contains("no such model")
     ));
 }
+
+#[test]
+fn a_damaged_block_is_an_error_and_an_unknown_one_is_kept() {
+    let read = |block: &Value| serde_json::from_value::<ContentBlock>(block.clone());
+
+    let unknown = json!({"type": "server_tool_use", "id": "srvtoolu_1", "input": {"query": "x"}});
+    assert_eq!(read(&unknown).unwrap(), ContentBlock::Other(unknown.clone()));
+    assert_eq!(serde_json::to_value(read(&unknown).unwrap()).unwrap(), unknown);
+    let text = read(&json!({"type": "text", "text": "Hi", "citations": null})).unwrap();
+    assert_eq!(text, ContentBlock::text("Hi"));
+
+    for damaged in [
+        json!({"type": "tool_use", "name": "f", "input": {"a": 1}}),
+        json!({"type": "text", "text": 1}),
+        json!({"text": "Hi"}),
+        json!("Hi"),
+    ] {
+        assert!(read(&damaged).is_err(), "{damaged}");
+    }
+}

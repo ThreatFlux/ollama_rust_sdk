@@ -4,12 +4,13 @@ use futures_util::StreamExt;
 use ollama_rust_sdk::{
     OllamaClient, OllamaError,
     models::{
+        anthropic::MessagesResponse,
         common::{KeepAlive, ResponseFormat},
         openai::{
-            ChatCompletionMessage, ChatCompletionRequest, CompletionRequest, ContentPart,
-            EmbeddingsRequest,
+            ChatCompletion, ChatCompletionChunk, ChatCompletionMessage, ChatCompletionRequest,
+            Completion, CompletionRequest, ContentPart, EmbeddingsRequest,
         },
-        responses::{ResponsesInputItem, ResponsesRequest},
+        responses::{ResponsesInputItem, ResponsesRequest, ResponsesResponse},
     },
 };
 use serde_json::{Value, json};
@@ -401,6 +402,37 @@ async fn responses_stream_until_their_final_event() {
 }
 
 #[tokio::test]
+async fn a_response_that_did_not_complete_ends_with_an_event_that_says_so() {
+    let partial = json!([{
+        "id": "msg_1", "type": "message", "status": "incomplete", "role": "assistant",
+        "content": [{"type": "output_text", "text": "Hel", "annotations": [], "logprobs": []}]
+    }]);
+    for (status, field, details) in [
+        ("failed", "error", json!({"code": "server_error", "message": "out of memory"})),
+        ("incomplete", "incomplete_details", json!({"reason": "max_output_tokens"})),
+    ] {
+        let mut unfinished = response(status, &partial);
+        unfinished[field] = details.clone();
+        let delta = json!({"type": "response.output_text.delta", "delta": "Hel"});
+        let end = json!({"type": format!("response.{status}"), "response": unfinished});
+        let server = post(
+            "/v1/responses",
+            json!({"model": "gemma4", "input": "Hi", "stream": true}),
+            events(format!("data: {delta}\n\ndata: {end}\n\n")),
+        )
+        .await;
+        let request = ResponsesRequest::new("gemma4", "Hi");
+        let stream = server.client.openai().response_stream(request).await.unwrap();
+        let events: Vec<_> = stream.map(Result::unwrap).collect().await;
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1].event_type, format!("response.{status}"));
+        let last = events[1].response.as_ref().unwrap();
+        assert_eq!((last.status.as_str(), last.output_text().as_str()), (status, "Hel"));
+        assert_eq!(serde_json::to_value(last).unwrap()[field], details);
+    }
+}
+
+#[tokio::test]
 async fn a_refused_stream_carries_the_servers_message() {
     let error = json!({"error": {
         "message": "model 'nope' not found", "type": "not_found_error", "param": null, "code": null
@@ -417,4 +449,22 @@ async fn a_refused_stream_carries_the_servers_message() {
         refused,
         Err(OllamaError::ServerError { status: 404, message }) if message.contains("not found")
     ));
+}
+
+#[test]
+fn a_reply_without_its_list_is_an_error() {
+    let reply = json!({
+        "id": "1", "created": 1, "created_at": 1, "status": "completed", "model": "gemma4"
+    });
+    let errors = [
+        serde_json::from_value::<ChatCompletion>(reply.clone()).unwrap_err(),
+        serde_json::from_value::<ChatCompletionChunk>(reply.clone()).unwrap_err(),
+        serde_json::from_value::<Completion>(reply.clone()).unwrap_err(),
+        serde_json::from_value::<ResponsesResponse>(reply.clone()).unwrap_err(),
+        serde_json::from_value::<MessagesResponse>(reply).unwrap_err(),
+    ];
+    for (error, field) in errors.iter().zip(["choices", "choices", "choices", "output", "content"])
+    {
+        assert_eq!(error.to_string(), format!("missing field `{field}`"));
+    }
 }

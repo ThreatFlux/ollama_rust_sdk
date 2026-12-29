@@ -385,11 +385,9 @@ pub struct FunctionToolCall {
 #[non_exhaustive]
 pub struct CalledFunction {
     /// Name of the function
-    #[serde(default)]
     pub name: String,
 
     /// Arguments as JSON text
-    #[serde(default)]
     pub arguments: String,
 }
 
@@ -460,7 +458,6 @@ pub struct ChatCompletionChunk {
     pub model: String,
 
     /// New pieces of the replies, or none in the chunk with the usage
-    #[serde(default)]
     pub choices: Vec<ChatCompletionChunkChoice>,
 
     /// Tokens used, in the last chunk if the request asked for it
@@ -628,8 +625,7 @@ pub struct Completion {
     /// Model that replied
     pub model: String,
 
-    /// Completions, of which Ollama gives one
-    #[serde(default)]
+    /// Completions, of which Ollama gives one, or none in the piece with the usage
     pub choices: Vec<CompletionChoice>,
 
     /// Tokens used; in a stream only in the last piece, if the request asked for it

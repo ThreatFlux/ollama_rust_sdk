@@ -4,7 +4,7 @@
 //! through [`MessagesRequest::extra`].
 
 use crate::models::{common::Tool, openai::null_as_default};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::{Map, Value, json};
 
 /// Request for a message
@@ -222,7 +222,7 @@ impl From<Vec<ContentBlock>> for BlockContent {
 
 /// Block of a message
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", remote = "Self")]
 #[non_exhaustive]
 pub enum ContentBlock {
     /// Text
@@ -232,7 +232,11 @@ pub enum ContentBlock {
         #[serde(default)]
         text: String,
         /// Sources of the text, in Anthropic's shape
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(
+            default,
+            skip_serializing_if = "Vec::is_empty",
+            deserialize_with = "null_as_default"
+        )]
         citations: Vec<Value>,
     },
     /// Image
@@ -275,8 +279,28 @@ pub enum ContentBlock {
         signature: String,
     },
     /// A block that this version doesn't know, which goes back unchanged
-    #[serde(untagged)]
+    #[serde(untagged, skip_deserializing)]
     Other(Value),
+}
+
+impl Serialize for ContentBlock {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ContentBlock {
+    /// Keep a block of an unknown type, but refuse a damaged one of a known type.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let block = Value::deserialize(deserializer)?;
+        match block["type"].as_str() {
+            Some("text" | "image" | "tool_use" | "tool_result" | "thinking") => {
+                Self::deserialize(block).map_err(D::Error::custom)
+            }
+            Some(_) => Ok(Self::Other(block)),
+            None => Err(D::Error::missing_field("type")),
+        }
+    }
 }
 
 impl ContentBlock {
@@ -343,7 +367,7 @@ pub struct MessagesResponse {
     pub model: String,
 
     /// Text, thinking and function calls
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(deserialize_with = "null_as_default")]
     pub content: Vec<ContentBlock>,
 
     /// Why the model stopped: `end_turn`, `max_tokens` or `tool_use`

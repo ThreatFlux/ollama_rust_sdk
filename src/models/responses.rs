@@ -217,7 +217,7 @@ pub struct ResponsesResponse {
     pub model: String,
 
     /// Messages, function calls and reasoning
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(deserialize_with = "null_as_default")]
     pub output: Vec<ResponsesOutputItem>,
 
     /// Why the response failed
