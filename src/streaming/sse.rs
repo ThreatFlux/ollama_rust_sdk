@@ -16,6 +16,9 @@ use std::{
 /// Data of the marker that ends some streams.
 const DONE: &[u8] = b"[DONE]";
 
+/// Byte order mark that may start a stream.
+const BOM: &[u8] = "\u{feff}".as_bytes();
+
 /// How the stream of an endpoint ends when it is complete. Any other end is an error.
 pub(crate) enum End<T> {
     /// With a `[DONE]` marker.
@@ -45,6 +48,7 @@ impl<T: DeserializeOwned + 'static> EventStream<T> {
                 lines: Lines::new(body),
                 data: None,
                 limit: MAX_LINE_BYTES,
+                started: false,
                 end,
                 finished: false,
             }),
@@ -66,12 +70,16 @@ struct Events<S, T> {
     data: Option<Vec<u8>>,
     /// Most bytes that the data lines of one event may add up to.
     limit: usize,
+    /// Whether the first line was read.
+    started: bool,
     end: End<T>,
     finished: bool,
 }
 
 impl<S, T> Events<S, T> {
     fn read_line(&mut self, line: &[u8]) -> Result<()> {
+        let line = if self.started { line } else { line.strip_prefix(BOM).unwrap_or(line) };
+        self.started = true;
         // Event names repeat the type inside the data, and IDs and retry times serve reconnecting.
         let Some(value) = line.strip_prefix(b"data:") else { return Ok(()) };
         let value = value.strip_prefix(b" ").unwrap_or(value);
@@ -184,6 +192,7 @@ mod tests {
     #[tokio::test]
     async fn events_survive_any_chunking() {
         let body = concat!(
+            "\u{feff}data: {\"text\":\"first\"}\n\n",
             ": keep-alive\r\n\r\n",
             "event: delta\r\ndata: {\"text\":\"Grüße\"}\r\n\r\n",
             "id: 7\ndata:{\"text\":\ndata: \"two lines\"}\n\n\n",
@@ -193,7 +202,11 @@ mod tests {
         for size in 1..=body.len() {
             let events: Vec<_> =
                 events(body, size, End::Marker).await.into_iter().map(Result::unwrap).collect();
-            assert_eq!(events, [json!({"text": "Grüße"}), json!({"text": "two lines"})], "{size}");
+            assert_eq!(
+                events,
+                ["first", "Grüße", "two lines"].map(|text| json!({"text": text})),
+                "{size}"
+            );
         }
     }
 
@@ -227,6 +240,7 @@ mod tests {
                 lines: Lines::new(stream::iter([Ok::<_, Infallible>(body)])),
                 data: None,
                 limit,
+                started: false,
                 end: End::Event(|event: &Value| *event == json!([4])),
                 finished: false,
             }

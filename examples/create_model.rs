@@ -13,13 +13,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .system("You are a pirate. Answer in one sentence.")
         .parameter("temperature", 0.7);
 
+    // Delete the model whatever happened, and report the first failure.
+    let answer = create_and_ask(&client, request, &name).await;
+    let deleted = client.delete_model(&name).await;
+    println!("{}", answer?);
+    Ok(deleted?)
+}
+
+async fn create_and_ask(
+    client: &OllamaClient,
+    request: CreateModelRequest,
+    name: &str,
+) -> ollama_rust_sdk::Result<String> {
     let mut progress = client.create_stream(request).await?;
     while let Some(update) = progress.next().await {
         println!("{}", update?.status);
     }
-
-    let response = client.generate().model(&name).prompt("Why is the sea salty?").send().await;
-    client.delete_model(&name).await?;
-    println!("{}", response?.response);
-    Ok(())
+    let response = client.generate().model(name).prompt("Why is the sea salty?").send().await?;
+    Ok(response.response)
 }

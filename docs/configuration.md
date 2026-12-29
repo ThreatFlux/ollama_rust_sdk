@@ -152,14 +152,18 @@ statuses. Use `version()` or a normal API request when the original error matter
 
 Native streams carry newline-delimited JSON and the compatible routes server-sent events. Both are
 decoded record by record, however the network splits them, with a limit of 8 MiB for one record.
+The one exception is `speech_stream()`, whose `AudioStream` passes on raw audio bytes as they arrive.
+It has no records and no final one, so only a transport error shows that the audio was cut short.
+
+For the other streams:
 
 - A request that the server refuses fails before the stream starts, with the server's message.
 - An error that the server reports later arrives as a `StreamError` item, and the stream ends.
 - A stream that closes before its final record also ends with a `StreamError`, so output that was cut
   short never passes for a complete reply.
 - `collect_response()` joins content, thinking, tool calls and log probabilities of all chunks.
-- `ProgressStream::wait()` follows a creation or push to its end, which must report success. Without progress
-  updates, `create`, `push_model` and `pull_model` also succeed only on that status.
+- `ProgressStream::wait()` follows a creation or push to its end, which must report success. Without
+  progress updates, `create`, `push_model` and `pull_model` also succeed only on that status.
 
 Applications should handle an error item after a stream was created, and stop consuming when their
 own deadline or cancellation signal fires.

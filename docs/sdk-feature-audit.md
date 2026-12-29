@@ -14,10 +14,11 @@ and stream event.
 
 The changes were tested in two ways:
 
-- **Documented payloads:** each route has mock-server tests whose requests and replies are shaped as
-  Ollama documents or sends them.
+- **Documented payloads:** the changed and added routes have mock-server tests whose requests and
+  replies are shaped as Ollama documents or sends them. For the legacy `/api/embeddings` route, only
+  reading the reply is tested.
 - **Live server:** [`tests/live_api.rs`](../tests/live_api.rs) runs in CI on an installed Ollama
-  server with two small text models. The table marks what it covers.
+  server with two small text models. The table names what it covers.
 
 Neither model thinks, hears, speaks or decides, and the tests publish nothing and hold no API key.
 So thinking, audio, System One, push, and hosted web search and fetch were tested only on documented
@@ -29,7 +30,7 @@ payloads.
 | --- | --- | --- |
 | Blob upload used PUT and two content types | Sends POST with one content type, and refuses a digest that would change the path | Yes |
 | Creation sent an obsolete Modelfile | `create` and `create_stream` send a `CreateModelRequest`; the old methods are deprecated | Yes |
-| Streams were decoded per network chunk | One bounded decoder reads whole records and reports errors, early ends and oversized records | Yes |
+| Streams were decoded per network chunk | One bounded decoder reads whole records and reports errors, early ends and oversized records | Complete streams |
 | Collected tool calls were lost | `collect_response` keeps the calls of every chunk, in order | No |
 | `KeepAlive::Never` kept the model loaded | Sends `0`; the new `Forever` sends `-1` | Yes |
 | No JSON schema output | `ResponseFormat::Schema` | Yes |
@@ -38,7 +39,7 @@ payloads.
 | Missing generation controls and metadata | Suffix, truncate, shift, min-p, log probabilities, times, stop reasons, cached tokens | Log probabilities |
 | No embedding dimensions | `EmbedRequestBuilder::dimensions` | No |
 | No push | `push_model`, `push_model_stream` | No |
-| Model details were dropped | Capabilities, context length, metadata, licenses, voices, and verbose details | Yes |
+| Model details were dropped | Capabilities, context length, metadata, licenses, voices, and verbose details | Capabilities and context length |
 | Operations without progress took any reply for success | `create`, `push_model` and `pull_model` need the `success` status | Creation |
 | Legacy embedding replies failed to decode | A reply without a model is accepted | No |
 | `version` returned error bodies as versions | Checks the status first | No |

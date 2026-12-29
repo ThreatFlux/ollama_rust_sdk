@@ -173,7 +173,10 @@ impl ClientConfigBuilder {
 
     /// Add a custom header
     pub fn header<K: Into<String>, V: Into<String>>(mut self, key: K, value: V) -> Self {
-        self.headers.insert(key.into(), value.into());
+        // Header names ignore case, so one that differs only in case is the same header.
+        let key = key.into();
+        self.headers.retain(|name, _| !name.eq_ignore_ascii_case(&key));
+        self.headers.insert(key, value.into());
         self
     }
 
@@ -233,6 +236,21 @@ mod tests {
         assert_eq!(config.timeout, Duration::from_mins(1));
         assert_eq!(config.max_retries, 5);
         assert_eq!(config.headers.get("X-Custom"), Some(&"value".to_string()));
+    }
+
+    #[test]
+    fn a_header_replaces_one_whose_name_differs_in_case() {
+        let config = ClientConfig::builder()
+            .header("authorization", "Bearer old")
+            .header("AUTHORIZATION", "Bearer older")
+            .api_key("new")
+            .build()
+            .unwrap();
+        assert_eq!(config.headers.len(), 1);
+        assert_eq!(config.headers["Authorization"], "Bearer new");
+
+        let config = ClientConfig::builder().api_key("old").header("authorization", "Bearer new");
+        assert_eq!(config.build().unwrap().headers["authorization"], "Bearer new");
     }
 
     #[test]

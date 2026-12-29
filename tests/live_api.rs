@@ -87,7 +87,9 @@ async fn check_created_model(client: &OllamaClient, model: &str, created: &str) 
 /// Context length of the model if it is loaded, whatever else the server runs.
 async fn running_context(client: &OllamaClient, model: &str) -> Option<u64> {
     let running = client.list_running_models().await.unwrap().models;
-    let loaded = running.into_iter().find(|running| running.name.starts_with(model))?;
+    // The server lists a model that was named without a tag as `latest`.
+    let latest = format!("{model}:latest");
+    let loaded = running.into_iter().find(|it| it.name == model || it.name == latest)?;
     Some(loaded.context_length.expect("a loaded model has a context length"))
 }
 
