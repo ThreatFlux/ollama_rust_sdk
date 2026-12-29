@@ -289,16 +289,52 @@ pub enum ResponseFormat {
     Json,
 }
 
-/// Keep alive configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
+/// How long the server keeps a model loaded after a request
+///
+/// Leave the request's `keep_alive` unset to use the server's own default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeepAlive {
-    /// Keep alive duration as string (e.g., "5m", "1h")
+    /// Keep the model loaded for a duration string such as "5m" or "1h"
     Duration(String),
-    /// Keep alive as seconds
+    /// Keep the model loaded for a number of seconds, where 0 unloads it after the request
     Seconds(u64),
-    /// Disable keep alive
+    /// Don't keep the model loaded: unload it as soon as the request is done
     Never,
+    /// Keep the model loaded until the server needs the memory or is told to unload it
+    Forever,
+}
+
+impl Serialize for KeepAlive {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Duration(duration) => serializer.serialize_str(duration),
+            Self::Seconds(seconds) => serializer.serialize_u64(*seconds),
+            // A null would select the server's default instead of unloading the model.
+            Self::Never => serializer.serialize_u64(0),
+            // The server reads every negative value as "no expiry".
+            Self::Forever => serializer.serialize_i64(-1),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for KeepAlive {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Text(String),
+            Seconds(u64),
+            Number(f64),
+        }
+
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Text(duration) => Self::Duration(duration),
+            Wire::Seconds(seconds) => Self::Seconds(seconds),
+            Wire::Number(seconds) if seconds < 0.0 => Self::Forever,
+            Wire::Number(seconds) => Self::Duration(format!("{seconds}s")),
+        })
+    }
 }
 
 impl Default for KeepAlive {
@@ -365,6 +401,29 @@ mod tests {
             KeepAlive::Seconds(s) => assert_eq!(s, 300),
             _ => panic!("Expected Seconds variant"),
         }
+    }
+
+    #[test]
+    fn keep_alive_uses_the_values_the_server_understands() {
+        let cases = [
+            (KeepAlive::Duration("10m".to_string()), serde_json::json!("10m")),
+            (KeepAlive::Seconds(300), serde_json::json!(300)),
+            (KeepAlive::Seconds(0), serde_json::json!(0)),
+            (KeepAlive::Forever, serde_json::json!(-1)),
+        ];
+        for (keep_alive, wire) in cases {
+            assert_eq!(serde_json::to_value(&keep_alive).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<KeepAlive>(wire).unwrap(), keep_alive);
+        }
+        assert_eq!(serde_json::to_value(KeepAlive::Never).unwrap(), serde_json::json!(0));
+
+        let from_wire = |wire| serde_json::from_value::<Option<KeepAlive>>(wire).unwrap();
+        assert_eq!(from_wire(serde_json::json!(null)), None);
+        assert_eq!(from_wire(serde_json::json!(-0.5)), Some(KeepAlive::Forever));
+        assert_eq!(
+            from_wire(serde_json::json!(1.5)),
+            Some(KeepAlive::Duration("1.5s".to_string()))
+        );
     }
 
     #[test]
