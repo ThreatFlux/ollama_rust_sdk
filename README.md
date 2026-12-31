@@ -225,6 +225,7 @@ Install the pinned tools with `make dev-setup`, and run `make ci-local` before p
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
+# Some tests use an Ollama server on localhost when one is running; see tests/README.md
 env -u TEST_MODEL cargo test --locked --all-features
 cargo doc --locked --all-features --no-deps
 python3 scripts/check_docs.py

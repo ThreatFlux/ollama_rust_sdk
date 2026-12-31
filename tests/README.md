@@ -18,10 +18,11 @@ Tests" workflow runs `integration.rs` and `live_api.rs` against a real server.
 ## Running
 
 ```bash
-# The whole suite without the live checks
+# Everything except the tests that need TEST_MODEL. integration.rs and performance.rs still contact
+# http://localhost:11434, and run its models when an Ollama server answers there.
 env -u TEST_MODEL cargo test --locked --all-features
 
-# One module or one file
+# One module or one file. Neither of these contacts a running server.
 cargo test --lib error::tests
 cargo test --test openai_compat
 
@@ -29,15 +30,15 @@ cargo test --test openai_compat
 # One at a time, because they load and unload models.
 TEST_MODEL="your-completion-model" cargo test --test live_api -- --test-threads=1
 
-# Timings, with their output
+# Timings from the server on http://localhost:11434, with their output
 cargo test --test performance -- --nocapture
 ```
 
-`env -u TEST_MODEL` keeps `live_api.rs` out of the first command when your shell sets that variable.
+`env -u TEST_MODEL` makes the tests in `live_api.rs` skip when your shell sets that variable. To avoid a
+running server altogether, name the files that the table marks "No", each with its own `--test`.
 The live checks fail if they can't reach their server or the model can't generate text;
 `ollama show your-completion-model` lists `completion` among the capabilities of one that can, and
-reads its server from `OLLAMA_HOST`. `integration.rs` and `performance.rs` skip
-without a server; when one answers on `http://localhost:11434`, they load and run its models.
+reads its server from `OLLAMA_HOST`.
 
 `make coverage-summary` prints line coverage, and `make coverage-html` writes a report to
 `target/llvm-cov/html/`. Both use `cargo-llvm-cov`, which `make dev-setup` installs.
