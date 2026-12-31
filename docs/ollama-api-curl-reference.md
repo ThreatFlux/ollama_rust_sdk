@@ -43,11 +43,14 @@ docker run -d \
   ollama/ollama
 
 docker exec -it ollama ollama pull qwen3:30b-a3b
+docker exec -it ollama ollama pull qwen3-embedding:8b
 ```
 
 Leave out `--gpus=all` on a machine without an NVIDIA GPU.
 
 ## Model Setup Commands
+
+For a server that runs on the host instead of in the container:
 
 ```bash
 ollama pull qwen3:30b-a3b
