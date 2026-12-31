@@ -11,6 +11,7 @@ and Ollama version. Verify model-specific guidance before using these examples i
 > use an authenticated HTTPS proxy when remote access is required.
 
 ## Base Configuration
+
 - **Default Base URL**: `http://localhost:11434`
 - **Model**: `qwen3:30b-a3b`
 - **Embedding Model**: `qwen3-embedding:8b`
@@ -32,6 +33,7 @@ export OLLAMA_MAX_LOADED_MODELS="1"  # Models in memory at the same time
 ```
 
 ## Docker Setup
+
 ```bash
 docker run -d \
   --gpus=all \
@@ -46,6 +48,7 @@ docker exec -it ollama ollama pull qwen3:30b-a3b
 Leave out `--gpus=all` on a machine without an NVIDIA GPU.
 
 ## Model Setup Commands
+
 ```bash
 ollama pull qwen3:30b-a3b
 ollama pull qwen3-embedding:8b
@@ -56,6 +59,7 @@ ollama pull qwen3-embedding:8b
 ## 1. Core Generation APIs
 
 ### Generate Completion (Streaming)
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -66,6 +70,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate Completion (Non-Streaming)
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -76,6 +81,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate with Options
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -95,6 +101,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate with System Prompt
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -121,6 +128,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate with Custom Template
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -146,6 +154,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate with JSON Format
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -157,6 +166,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate Raw (No Formatting)
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -172,6 +182,7 @@ curl http://localhost:11434/api/generate \
 ## 2. Chat APIs
 
 ### Chat Completion (Streaming)
+
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -187,6 +198,7 @@ curl http://localhost:11434/api/chat \
 ```
 
 ### Chat Completion (Non-Streaming)
+
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -202,6 +214,7 @@ curl http://localhost:11434/api/chat \
 ```
 
 ### Multi-Turn Conversation
+
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -229,6 +242,7 @@ curl http://localhost:11434/api/chat \
 ```
 
 ### Chat with Options
+
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -250,6 +264,7 @@ curl http://localhost:11434/api/chat \
 ```
 
 ### Chat with Tools/Functions
+
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -288,6 +303,7 @@ curl http://localhost:11434/api/chat \
 ## 3. Embedding APIs
 
 ### Generate Embeddings
+
 ```bash
 curl http://localhost:11434/api/embed \
   -d '{
@@ -297,6 +313,7 @@ curl http://localhost:11434/api/embed \
 ```
 
 ### Generate Batch Embeddings
+
 ```bash
 curl http://localhost:11434/api/embed \
   -d '{
@@ -310,6 +327,7 @@ curl http://localhost:11434/api/embed \
 ```
 
 ### Generate Embeddings with Options
+
 ```bash
 curl http://localhost:11434/api/embed \
   -d '{
@@ -324,6 +342,7 @@ curl http://localhost:11434/api/embed \
 ```
 
 ### Generate Embeddings (Deprecated API)
+
 ```bash
 curl http://localhost:11434/api/embeddings \
   -d '{
@@ -337,6 +356,7 @@ curl http://localhost:11434/api/embeddings \
 ## 4. Model Management APIs
 
 ### Pull Models
+
 ```bash
 curl http://localhost:11434/api/pull \
   -d '{
@@ -352,6 +372,7 @@ curl http://localhost:11434/api/pull \
 ```
 
 ### Pull Model (Non-Streaming)
+
 ```bash
 curl http://localhost:11434/api/pull \
   -d '{
@@ -361,6 +382,7 @@ curl http://localhost:11434/api/pull \
 ```
 
 ### Create a Custom Model
+
 ```bash
 curl http://localhost:11434/api/create \
   -d '{
@@ -375,6 +397,7 @@ curl http://localhost:11434/api/create \
 The server quantizes only safetensors imports. Quantize a GGUF model before importing it.
 
 ### Copy a Model
+
 ```bash
 curl http://localhost:11434/api/copy \
   -d '{
@@ -384,6 +407,7 @@ curl http://localhost:11434/api/copy \
 ```
 
 ### Delete a Model
+
 ```bash
 curl -X DELETE http://localhost:11434/api/delete \
   -d '{
@@ -392,6 +416,7 @@ curl -X DELETE http://localhost:11434/api/delete \
 ```
 
 ### Show Model Information
+
 ```bash
 curl http://localhost:11434/api/show \
   -d '{
@@ -400,6 +425,7 @@ curl http://localhost:11434/api/show \
 ```
 
 ### Show Model with Verbose Details
+
 ```bash
 curl http://localhost:11434/api/show \
   -d '{
@@ -413,11 +439,13 @@ curl http://localhost:11434/api/show \
 ## 5. Model Listing APIs
 
 ### List All Models
+
 ```bash
 curl http://localhost:11434/api/tags
 ```
 
 ### List Running Models
+
 ```bash
 curl http://localhost:11434/api/ps
 ```
@@ -427,6 +455,7 @@ curl http://localhost:11434/api/ps
 ## 6. Blob Management APIs
 
 ### Check if Blob Exists
+
 ```bash
 curl -I http://localhost:11434/api/blobs/sha256:29fdb92e57cf0827ded04ae6461b5931d01fa595843f55d36f5b275a52087dd2
 ```
@@ -445,6 +474,7 @@ curl -T model.gguf -X POST \
 ## 7. OpenAI Compatibility API
 
 ### Chat Completions (OpenAI Format)
+
 ```bash
 curl http://localhost:11434/v1/chat/completions \
   -H "Content-Type: application/json" \
@@ -465,6 +495,7 @@ curl http://localhost:11434/v1/chat/completions \
 ```
 
 ### Streaming Chat Completions
+
 ```bash
 curl http://localhost:11434/v1/chat/completions \
   -H "Content-Type: application/json" \
@@ -482,6 +513,7 @@ curl http://localhost:11434/v1/chat/completions \
 ```
 
 ### Chat with Tools (OpenAI Format)
+
 ```bash
 curl http://localhost:11434/v1/chat/completions \
   -H "Content-Type: application/json" \
@@ -514,6 +546,7 @@ curl http://localhost:11434/v1/chat/completions \
 ```
 
 ### Embeddings (OpenAI Format)
+
 ```bash
 curl http://localhost:11434/v1/embeddings \
   -H "Content-Type: application/json" \
@@ -525,12 +558,14 @@ curl http://localhost:11434/v1/embeddings \
 ```
 
 ### List Models (OpenAI Format)
+
 ```bash
 curl http://localhost:11434/v1/models \
   -H "Authorization: Bearer ollama"
 ```
 
 ### Legacy Completions (OpenAI Format)
+
 ```bash
 curl http://localhost:11434/v1/completions \
   -H "Content-Type: application/json" \
@@ -582,6 +617,7 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Health Check
+
 ```bash
 # Check if Ollama is running
 curl http://localhost:11434/
@@ -589,7 +625,7 @@ curl http://localhost:11434/
 ```
 
 ### Version Check
+
 ```bash
 curl http://localhost:11434/api/version
 ```
-
