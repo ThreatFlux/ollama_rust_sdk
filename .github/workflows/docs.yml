@@ -42,7 +42,6 @@ jobs:
             docs/README.md
             docs/ARCHITECTURE.md
             docs/api-coverage.md
-            docs/sdk-feature-audit.md
             docs/configuration.md
 
       - name: Install Rust

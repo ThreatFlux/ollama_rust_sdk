@@ -24,11 +24,7 @@ BANNED_CLAIMS = (
     "comprehensive model management",
 )
 CURL_REFERENCE = "docs/ollama-api-curl-reference.md"
-RELEASE_TAG_INSTALL = (
-    "cargo add ollama_rust_sdk --git "
-    "https://github.com/ThreatFlux/ollama_rust_sdk.git "
-    '--tag "$OLLAMA_RUST_SDK_TAG"'
-)
+CRATE_INSTALL = "\ncargo add ollama_rust_sdk\n"
 REQUIRED_FILES = (
     "README.md",
     "CONTRIBUTING.md",
@@ -108,8 +104,8 @@ def check_quickstart(readme: str, problems: list[str]) -> None:
 
 
 def check_installation(readme: str, problems: list[str]) -> None:
-    if RELEASE_TAG_INSTALL not in readme:
-        problems.append("README.md: missing release-tag selection install command")
+    if CRATE_INSTALL not in readme:
+        problems.append("README.md: missing crates.io install command without a version")
     if '--rev "$OLLAMA_RUST_SDK_REV"' not in readme:
         problems.append("README.md: missing immutable commit install alternative")
     if "--branch main" not in readme:

@@ -12,30 +12,43 @@ and Ollama version. Verify model-specific guidance before using these examples i
 
 ## Base Configuration
 - **Default Base URL**: `http://localhost:11434`
-- **Primary Test Model**: `qwen3:30b-a3b` (Qwen3 30B model)
-- **Secondary Test Model**: `gpt-oss:20b` (OpenAI GPT-OSS 20B)
-- **Embedding Model**: `qwen3-embedding:8b` (Qwen3 Embedding 8B)
+- **Model**: `qwen3:30b-a3b`
+- **Embedding Model**: `qwen3-embedding:8b`
 - **Authentication**: none for the loopback-only local setup below
 
+The examples use the default models of `ollama-cli`. Replace them with models that your server has.
+
 ## Environment Variables
+
+Set these for the server process, before `ollama serve`:
+
 ```bash
 export OLLAMA_HOST="127.0.0.1:11434" # Keep the API on loopback
-export OLLAMA_MODELS="/usr/share/ollama/.ollama/models"  # Model storage path
-export OLLAMA_KEEP_ALIVE="5m"       # Model memory retention
-export OLLAMA_NUM_PARALLEL="4"      # Parallel request handling
-export OLLAMA_MAX_LOADED_MODELS="1" # Max models in memory
+export OLLAMA_MODELS="/usr/share/ollama/.ollama/models" # Model storage path
+export OLLAMA_KEEP_ALIVE="5m"        # How long an idle model stays loaded
+export OLLAMA_CONTEXT_LENGTH="8192"  # Default context window in tokens
+export OLLAMA_NUM_PARALLEL="4"       # Parallel requests per model
+export OLLAMA_MAX_LOADED_MODELS="1"  # Models in memory at the same time
 ```
+
+## Docker Setup
+```bash
+docker run -d \
+  --gpus=all \
+  -v ollama:/root/.ollama \
+  -p 127.0.0.1:11434:11434 \
+  --name ollama \
+  ollama/ollama
+
+docker exec -it ollama ollama pull qwen3:30b-a3b
+```
+
+Leave out `--gpus=all` on a machine without an NVIDIA GPU.
 
 ## Model Setup Commands
 ```bash
-# Pull primary models
 ollama pull qwen3:30b-a3b
-ollama pull gpt-oss:20b
 ollama pull qwen3-embedding:8b
-
-# Alternative: Create custom modelfile for Qwen3
-echo "FROM qwen/qwen3-30b-a3b" > Modelfile
-ollama create qwen3:30b-a3b -f Modelfile
 ```
 
 ---
@@ -62,7 +75,7 @@ curl http://localhost:11434/api/generate \
   }'
 ```
 
-### Generate with Options (Qwen3 Optimized)
+### Generate with Options
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -75,22 +88,8 @@ curl http://localhost:11434/api/generate \
       "top_k": 40,
       "num_predict": 200,
       "num_ctx": 8192,
-      "stop": ["\\n", "END"],
+      "stop": ["\n", "END"],
       "seed": 42
-    }
-  }'
-```
-
-### Test with GPT-OSS 20B
-```bash
-curl http://localhost:11434/api/generate \
-  -d '{
-    "model": "gpt-oss:20b",
-    "prompt": "Explain quantum computing in simple terms",
-    "stream": false,
-    "options": {
-      "temperature": 0.8,
-      "num_predict": 150
     }
   }'
 ```
@@ -107,6 +106,10 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate with Context (Conversation Memory)
+
+`context` holds the tokens that an earlier reply returned. The server deprecates it; use the chat API
+for new code.
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -129,6 +132,9 @@ curl http://localhost:11434/api/generate \
 ```
 
 ### Generate with Keep Alive
+
+An empty or missing `prompt` only loads the model, and `0` unloads it.
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -195,7 +201,7 @@ curl http://localhost:11434/api/chat \
   }'
 ```
 
-### Multi-Turn Conversation with Qwen3
+### Multi-Turn Conversation
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -222,26 +228,7 @@ curl http://localhost:11434/api/chat \
   }'
 ```
 
-### Compare Models Side by Side
-```bash
-# Test with Qwen3
-curl http://localhost:11434/api/chat \
-  -d '{
-    "model": "qwen3:30b-a3b",
-    "messages": [{"role": "user", "content": "Write a haiku about AI"}],
-    "stream": false
-  }'
-
-# Test with GPT-OSS
-curl http://localhost:11434/api/chat \
-  -d '{
-    "model": "gpt-oss:20b",
-    "messages": [{"role": "user", "content": "Write a haiku about AI"}],
-    "stream": false
-  }'
-```
-
-### Chat with Options (Qwen3 Optimized)
+### Chat with Options
 ```bash
 curl http://localhost:11434/api/chat \
   -d '{
@@ -300,7 +287,7 @@ curl http://localhost:11434/api/chat \
 
 ## 3. Embedding APIs
 
-### Generate Embeddings with Qwen3 Embedding Model
+### Generate Embeddings
 ```bash
 curl http://localhost:11434/api/embed \
   -d '{
@@ -349,23 +336,14 @@ curl http://localhost:11434/api/embeddings \
 
 ## 4. Model Management APIs
 
-### Pull Qwen3 Models
+### Pull Models
 ```bash
-# Pull Qwen3 30B A3B model
 curl http://localhost:11434/api/pull \
   -d '{
     "model": "qwen3:30b-a3b",
     "stream": true
   }'
 
-# Pull GPT-OSS 20B model
-curl http://localhost:11434/api/pull \
-  -d '{
-    "model": "gpt-oss:20b",
-    "stream": true
-  }'
-
-# Pull Qwen3 Embedding model
 curl http://localhost:11434/api/pull \
   -d '{
     "model": "qwen3-embedding:8b",
@@ -382,7 +360,7 @@ curl http://localhost:11434/api/pull \
   }'
 ```
 
-### Create Custom Qwen3 Model
+### Create a Custom Model
 ```bash
 curl http://localhost:11434/api/create \
   -d '{
@@ -394,16 +372,7 @@ curl http://localhost:11434/api/create \
   }'
 ```
 
-### Create with Quantization
-```bash
-curl http://localhost:11434/api/create \
-  -d '{
-    "model": "qwen3:30b-quantized",
-    "from": "qwen3:30b-a3b-fp16",
-    "quantize": "q4_K_M",
-    "stream": false
-  }'
-```
+The server quantizes only safetensors imports. Quantize a GGUF model before importing it.
 
 ### Copy a Model
 ```bash
@@ -463,6 +432,9 @@ curl -I http://localhost:11434/api/blobs/sha256:29fdb92e57cf0827ded04ae6461b5931
 ```
 
 ### Create a Blob
+
+The digest in the URL is the SHA-256 of the file, as `sha256sum model.gguf` prints it.
+
 ```bash
 curl -T model.gguf -X POST \
   http://localhost:11434/api/blobs/sha256:29fdb92e57cf0827ded04ae6461b5931d01fa595843f55d36f5b275a52087dd2
@@ -472,7 +444,7 @@ curl -T model.gguf -X POST \
 
 ## 7. OpenAI Compatibility API
 
-### Chat Completions with Qwen3 (OpenAI Format)
+### Chat Completions (OpenAI Format)
 ```bash
 curl http://localhost:11434/v1/chat/completions \
   -H "Content-Type: application/json" \
@@ -506,25 +478,6 @@ curl http://localhost:11434/v1/chat/completions \
       }
     ],
     "stream": true
-  }'
-```
-
-### Chat with Temperature (GPT-OSS Test)
-```bash
-curl http://localhost:11434/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer ollama" \
-  -d '{
-    "model": "gpt-oss:20b",
-    "messages": [
-      {
-        "role": "user",
-        "content": "Write a creative poem"
-      }
-    ],
-    "temperature": 0.9,
-    "max_tokens": 200,
-    "top_p": 0.95
   }'
 ```
 
@@ -592,9 +545,13 @@ curl http://localhost:11434/v1/completions \
 
 ---
 
-## 8. Advanced Features
+## 8. Options and Server Status
 
-### Qwen3 Optimized Parameters
+### Runtime Options
+
+These are the options that Ollama 0.40 defines, besides `draft_num_predict` and the deprecated
+`typical_p`. All are optional.
+
 ```bash
 curl http://localhost:11434/api/generate \
   -d '{
@@ -603,78 +560,25 @@ curl http://localhost:11434/api/generate \
     "options": {
       "num_ctx": 8192,
       "num_batch": 512,
-      "num_gpu": 2,
+      "num_gpu": 99,
       "main_gpu": 0,
-      "low_vram": false,
-      "f16_kv": true,
-      "logits_all": false,
-      "vocab_only": false,
       "use_mmap": true,
-      "use_mlock": false,
       "num_thread": 16,
       "num_keep": 24,
       "seed": 42,
       "num_predict": 256,
       "top_k": 40,
       "top_p": 0.9,
-      "tfs_z": 1.0,
-      "typical_p": 1.0,
+      "min_p": 0.0,
       "repeat_last_n": 64,
       "temperature": 0.8,
       "repeat_penalty": 1.1,
       "presence_penalty": 0.0,
       "frequency_penalty": 0.0,
-      "mirostat": 0,
-      "mirostat_tau": 5.0,
-      "mirostat_eta": 0.1,
-      "penalize_newline": true,
-      "stop": ["\\n", "User:"]
+      "stop": ["\n", "User:"]
     },
     "stream": false
   }'
-```
-
-### Model Comparison Script
-```bash
-#!/bin/bash
-# Compare responses from Qwen3 and GPT-OSS
-
-PROMPT="Explain the concept of neural networks in simple terms"
-
-echo "=== Qwen3 30B Response ==="
-curl -s http://localhost:11434/api/generate \
-  -d '{
-    "model": "qwen3:30b-a3b",
-    "prompt": "'"$PROMPT"'",
-    "stream": false
-  }' | jq -r '.response'
-
-echo -e "\n=== GPT-OSS 20B Response ==="
-curl -s http://localhost:11434/api/generate \
-  -d '{
-    "model": "gpt-oss:20b",
-    "prompt": "'"$PROMPT"'",
-    "stream": false
-  }' | jq -r '.response'
-```
-
-### Batch Processing with Multiple Models
-```bash
-# Process prompts with both models
-for model in "qwen3:30b-a3b" "gpt-oss:20b"; do
-  echo "Testing model: $model"
-  for prompt in "What is AI?" "Explain ML" "Define NLP"; do
-    echo "Prompt: $prompt"
-    curl -s http://localhost:11434/api/generate \
-      -d '{
-        "model": "'"$model"'",
-        "prompt": "'"$prompt"'",
-        "stream": false
-      }' | jq -r '.response' | head -n 3
-    echo "---"
-  done
-  echo "=========="
-done
 ```
 
 ### Health Check
@@ -689,115 +593,3 @@ curl http://localhost:11434/
 curl http://localhost:11434/api/version
 ```
 
----
-
-## Performance Benchmarking
-
-### Benchmark Generation Speed
-```bash
-#!/bin/bash
-# Compare generation speeds
-
-echo "Benchmarking Qwen3 30B..."
-time curl -s http://localhost:11434/api/generate \
-  -d '{
-    "model": "qwen3:30b-a3b",
-    "prompt": "Write a 100-word story",
-    "stream": false,
-    "options": {"num_predict": 100}
-  }' > /dev/null
-
-echo "Benchmarking GPT-OSS 20B..."
-time curl -s http://localhost:11434/api/generate \
-  -d '{
-    "model": "gpt-oss:20b",
-    "prompt": "Write a 100-word story",
-    "stream": false,
-    "options": {"num_predict": 100}
-  }' > /dev/null
-```
-
-### Benchmark Embeddings
-```bash
-#!/bin/bash
-# Test embedding generation speed
-
-echo "Testing Qwen3 Embedding 8B..."
-time curl -s http://localhost:11434/api/embed \
-  -d '{
-    "model": "qwen3-embedding:8b",
-    "input": ["Test sentence 1", "Test sentence 2", "Test sentence 3"]
-  }' > /dev/null
-```
-
----
-
-## Best Practices for Qwen3 Models
-
-### 1. Model Selection
-```bash
-# For highest quality responses
-ollama pull qwen3:30b-a3b    # Best quality, requires ~32GB RAM
-
-# For balanced performance
-ollama pull gpt-oss:20b       # Good balance, requires ~20GB RAM
-
-# For embeddings
-ollama pull qwen3-embedding:8b  # High-quality embeddings
-
-# For resource-constrained environments (if available)
-ollama pull qwen3:7b          # Smaller variant if needed
-```
-
-### 2. Performance Optimization for Large Models
-```bash
-# Pre-load Qwen3 30B in memory
-curl http://localhost:11434/api/generate \
-  -d '{
-    "model": "qwen3:30b-a3b",
-    "keep_alive": "30m",
-    "prompt": ""
-  }'
-
-# Use appropriate context window
-# Qwen3 supports up to 8K context efficiently
-# Adjust num_ctx based on your needs (default: 2048, max: 8192)
-```
-
-### 3. Docker Deployment for Large Models
-```bash
-# With GPU support (NVIDIA) - recommended for 30B model
-docker run -d \
-  --gpus=all \
-  -v ollama:/root/.ollama \
-  -p 127.0.0.1:11434:11434 \
-  --name ollama \
-  --shm-size=8gb \
-  ollama/ollama
-
-# Pull models in container
-docker exec -it ollama ollama pull qwen3:30b-a3b
-docker exec -it ollama ollama pull gpt-oss:20b
-docker exec -it ollama ollama pull qwen3-embedding:8b
-```
-
-### 4. Memory Requirements
-- **Qwen3 30B A3B**: ~32GB RAM (GPU recommended)
-- **GPT-OSS 20B**: ~20GB RAM
-- **Qwen3 Embedding 8B**: ~8GB RAM
-
-### 5. GPU Configuration
-```bash
-# Check GPU availability
-nvidia-smi
-
-# Select specific NVIDIA GPUs before starting the Ollama server
-nvidia-smi -L
-export CUDA_VISIBLE_DEVICES="GPU-uuid-1,GPU-uuid-2"
-```
-
-### 6. Security Considerations
-- Keep the API on loopback unless an authenticated HTTPS proxy protects remote access
-- Limit access to model management endpoints
-- Monitor resource usage for large models
-- Consider rate limiting for API endpoints

@@ -1,6 +1,6 @@
 # Ollama Rust SDK
 
-[![Release](https://img.shields.io/github/v/release/ThreatFlux/ollama_rust_sdk)](https://github.com/ThreatFlux/ollama_rust_sdk/releases/latest)
+[![crates.io](https://img.shields.io/crates/v/ollama_rust_sdk.svg)](https://crates.io/crates/ollama_rust_sdk)
 [![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://threatflux.github.io/ollama_rust_sdk/)
 [![CI](https://github.com/ThreatFlux/ollama_rust_sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/ThreatFlux/ollama_rust_sdk/actions/workflows/ci.yml)
 [![MSRV](https://img.shields.io/badge/MSRV-1.97.1-blue.svg)](Cargo.toml)
@@ -12,8 +12,8 @@ OpenAI and Anthropic compatible routes.
 
 > [!NOTE]
 > This is a community-maintained project. It is not affiliated with, endorsed by, or maintained
-> by Ollama. The project is pre-1.0 and is currently distributed through GitHub rather than
-> crates.io; pin a release tag or commit when reproducible builds matter.
+> by Ollama. The project is pre-1.0, so a minor release can break the API; the
+> [changelog](docs/CHANGELOG.md) says how to migrate.
 
 [API documentation](https://threatflux.github.io/ollama_rust_sdk/) · [Guides](docs/) ·
 [Examples](examples/) · [API coverage](docs/api-coverage.md) ·
@@ -39,39 +39,34 @@ every Ollama endpoint is available.
 
 ### Requirements
 
-- Rust **1.97.1** or newer for the current default branch (the minimum supported Rust version, or
-  MSRV)
+- Rust **1.97.1** or newer (the minimum supported Rust version, or MSRV)
 - A running [Ollama server](https://docs.ollama.com/quickstart)
 - A model available to that server; `ollama ls` shows locally installed models
 - Tokio with its macros and multithreaded runtime enabled
 
-This crate is not published to crates.io. For a reproducible dependency, choose
-a release tag from the [GitHub Releases page](https://github.com/ThreatFlux/ollama_rust_sdk/releases),
-record it in your project, and substitute it below:
+### Install
+
+Add the latest release from [crates.io](https://crates.io/crates/ollama_rust_sdk):
 
 ```bash
-export OLLAMA_RUST_SDK_TAG="replace-with-a-release-tag"
-cargo add ollama_rust_sdk --git https://github.com/ThreatFlux/ollama_rust_sdk.git --tag "$OLLAMA_RUST_SDK_TAG"
+cargo add ollama_rust_sdk
 cargo add tokio --features macros,rt-multi-thread
 ```
 
-For a dependency pinned to an audited commit rather than a tag, replace the
-first `cargo add` command above with:
+To depend on an audited commit instead, replace the first command with:
 
 ```bash
 export OLLAMA_RUST_SDK_REV="replace-with-a-full-commit-sha"
 cargo add ollama_rust_sdk --git https://github.com/ThreatFlux/ollama_rust_sdk.git --rev "$OLLAMA_RUST_SDK_REV"
 ```
 
-The placeholders are intentional: release automation cannot silently make
-this README select a different version for your application.
-
-To test unreleased `main` explicitly:
+To test unreleased `main`:
 
 ```bash
 cargo add ollama_rust_sdk --git https://github.com/ThreatFlux/ollama_rust_sdk.git --branch main
-cargo add tokio --features macros,rt-multi-thread
 ```
+
+### Generate text
 
 Choose a model already available to your server. The base URL can be omitted for a local server:
 
@@ -164,21 +159,27 @@ installation where it has one, before running it.
 
 ## CLI
 
-The repository includes the `ollama-cli` binary:
+The crate includes the `ollama-cli` binary:
 
 ```bash
+cargo install --locked ollama_rust_sdk
+
 # List models known to the configured server
-cargo run --bin ollama-cli -- models list
+ollama-cli models list
 
 # Generate text with a selected model
-cargo run --bin ollama-cli -- generate --model "$OLLAMA_MODEL" "Why is the sky blue?"
+ollama-cli generate --model "$OLLAMA_MODEL" "Why is the sky blue?"
 
 # Start an interactive chat
-cargo run --bin ollama-cli -- chat --model "$OLLAMA_MODEL"
+ollama-cli chat --model "$OLLAMA_MODEL"
 ```
 
-Run `cargo run --bin ollama-cli -- --help` for the complete command list. The CLI defaults to
-`http://localhost:11434`; override it with the global `--url` option.
+Run `ollama-cli --help` for the complete command list. The CLI defaults to `http://localhost:11434`
+and does not read `OLLAMA_BASE_URL`; pass `--url` before the command to select another server.
+
+[GitHub Releases](https://github.com/ThreatFlux/ollama_rust_sdk/releases) has prebuilt binaries with
+SHA-256 files, and `ghcr.io/threatflux/ollama_rust_sdk` has a container image whose entrypoint is the
+CLI.
 
 ## Cargo features
 
@@ -213,7 +214,8 @@ configuration, error behavior, streaming caveats, and production guidance.
 
 ## Development
 
-Development uses the pinned Rust **1.99.0** toolchain; the consumer MSRV remains **1.97.1**.
+Development uses the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml); the
+consumer MSRV is **1.97.1**.
 The documentation contract requires Python 3.11 or newer.
 Install the pinned tools with `make dev-setup`, and run `make ci-local` before pushing.
 
