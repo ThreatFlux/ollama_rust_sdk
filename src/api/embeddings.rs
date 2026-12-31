@@ -5,7 +5,7 @@ use crate::{
     models::embedding::{
         EmbedRequest, EmbedResponse, LegacyEmbeddingRequest, LegacyEmbeddingResponse,
     },
-    utils::http::HttpClient,
+    utils::http::{HttpClient, decode_json},
 };
 use std::sync::Arc;
 
@@ -33,8 +33,7 @@ impl EmbeddingsApi {
             });
         }
 
-        let embed_response: EmbedResponse =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let embed_response: EmbedResponse = decode_json(response).await?;
 
         Ok(embed_response)
     }
@@ -59,8 +58,7 @@ impl EmbeddingsApi {
             });
         }
 
-        let embed_response: LegacyEmbeddingResponse =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let embed_response: LegacyEmbeddingResponse = decode_json(response).await?;
 
         Ok(embed_response)
     }

@@ -63,6 +63,10 @@ pub struct EmbedRequest {
     /// Whether to truncate inputs that are too long
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncate: Option<bool>,
+
+    /// Number of dimensions to return, for models that support shorter embeddings
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<u32>,
 }
 
 impl EmbedRequest {
@@ -86,6 +90,12 @@ impl EmbedRequest {
     /// Set whether to truncate inputs
     pub fn truncate(mut self, truncate: bool) -> Self {
         self.truncate = Some(truncate);
+        self
+    }
+
+    /// Set the number of dimensions to return
+    pub fn dimensions(mut self, dimensions: u32) -> Self {
+        self.dimensions = Some(dimensions);
         self
     }
 
@@ -198,7 +208,8 @@ pub struct LegacyEmbeddingResponse {
     /// Generated embedding
     pub embedding: Vec<f64>,
 
-    /// The model used
+    /// The model used, which is empty because the server doesn't send it
+    #[serde(default)]
     pub model: String,
 
     /// Total duration
@@ -260,5 +271,13 @@ mod tests {
         let b = vec![3.0, 4.0];
 
         assert_eq!(EmbedResponse::euclidean_distance(&a, &b), Some(5.0));
+    }
+
+    #[test]
+    fn legacy_replies_hold_only_an_embedding() {
+        let response: LegacyEmbeddingResponse =
+            serde_json::from_str(r#"{"embedding":[0.56,0.12,-0.33]}"#).unwrap();
+        assert_eq!(response.embedding, [0.56, 0.12, -0.33]);
+        assert_eq!(response.model, "");
     }
 }

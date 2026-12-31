@@ -7,7 +7,8 @@
 [![License](https://img.shields.io/github/license/ThreatFlux/ollama_rust_sdk)](LICENSE)
 
 An async, type-safe Rust client and CLI for the Ollama API, with builders for generation and
-chat, typed embeddings, streaming responses, and model-management operations.
+chat, typed embeddings, streaming responses, model management, web search, decisions, audio, and the
+OpenAI and Anthropic compatible routes.
 
 > [!NOTE]
 > This is a community-maintained project. It is not affiliated with, endorsed by, or maintained
@@ -21,12 +22,14 @@ chat, typed embeddings, streaming responses, and model-management operations.
 
 ## Why this SDK?
 
-- **Ergonomic requests:** builder APIs cover common generation, chat, tool, and embedding options.
+- **Ergonomic requests:** builder APIs cover generation, chat, thinking, JSON schemas, tools, and
+  embeddings.
 - **Typed streaming:** chat and generation return `Stream` implementations with typed chunks and
   SDK errors.
 - **Local-first configuration:** connect to a local Ollama server by default or configure a trusted
   remote endpoint and headers.
-- **Operational APIs:** inspect server health and version, manage models, and work with model blobs.
+- **Operational APIs:** inspect server health, version, and model capabilities, manage models, and
+  work with model blobs.
 
 The Ollama API evolves independently from this crate. Use the dated
 [coverage matrix](docs/api-coverage.md) for the exact implemented surface instead of assuming that
@@ -120,14 +123,22 @@ This is an implementation summary, not a claim of complete Ollama API coverage.
 | --- | --- | --- |
 | Server | Health and version | `OllamaClient::health`, `OllamaClient::version` |
 | Generation | Non-streaming and streaming generation | [`quickstart.rs`](examples/quickstart.rs) |
-| Chat and tools | Non-streaming and streaming chat; tool request/response types | [`streaming_chat.rs`](examples/streaming_chat.rs), [`tool_calling.rs`](examples/tool_calling.rs) |
+| Chat and tools | Non-streaming and streaming chat; tool calls and their replay | [`streaming_chat.rs`](examples/streaming_chat.rs), [`tool_calling.rs`](examples/tool_calling.rs) |
+| Output control | Thinking, JSON schemas, log probabilities | [`thinking.rs`](examples/thinking.rs), [`structured_output.rs`](examples/structured_output.rs) |
 | Embeddings | Single and batch input through `/api/embed` | [`embeddings.rs`](examples/embeddings.rs) |
-| Models | List, show, pull, create, copy, delete, and list running models | `OllamaClient` model methods |
+| Models | List, show, pull, push, create, copy, delete, and list running models | [`create_model.rs`](examples/create_model.rs) |
 | Blobs | Check and upload blobs | `OllamaClient::blob_exists`, `OllamaClient::create_blob` |
+| Web | Hosted search and fetch, with an API key | [`web_search.rs`](examples/web_search.rs) |
+| Decisions | System One questions and answers | [`decisions.rs`](examples/decisions.rs) |
+| OpenAI compatibility | Chat, text completions, embeddings, models, responses | `OllamaClient::openai`, [`compatible_routes.rs`](examples/compatible_routes.rs) |
+| Audio | Speech, transcription, translation | [`audio.rs`](examples/audio.rs) |
+| Anthropic compatibility | Messages | `OllamaClient::anthropic`, [`compatible_routes.rs`](examples/compatible_routes.rs) |
 
 See [API coverage](docs/api-coverage.md) for endpoint mappings, streaming details, and known gaps.
-Ollama itself offers [partial OpenAI API compatibility](https://docs.ollama.com/api/openai-compatibility),
-but this crate does not expose dedicated `/v1` OpenAI-compatible client methods.
+The compatible routes follow Ollama's own partial support for the
+[OpenAI](https://docs.ollama.com/api/openai-compatibility) and
+[Anthropic](https://docs.ollama.com/api/anthropic-compatibility) formats. Prefer the native methods
+for new code.
 
 ## Common examples
 
@@ -137,11 +148,19 @@ but this crate does not expose dedicated `/v1` OpenAI-compatible client methods.
 | Generate text and inspect timings | [`basic_generation.rs`](examples/basic_generation.rs) | `cargo run --example basic_generation` |
 | Stream a chat response | [`streaming_chat.rs`](examples/streaming_chat.rs) | `cargo run --example streaming_chat` |
 | Create and compare embeddings | [`embeddings.rs`](examples/embeddings.rs) | `cargo run --example embeddings` |
+| Read a reply into a type | [`structured_output.rs`](examples/structured_output.rs) | `cargo run --example structured_output` |
+| Show what a model thinks | [`thinking.rs`](examples/thinking.rs) | `cargo run --example thinking` |
 | Complete a tool-calling loop | [`tool_calling.rs`](examples/tool_calling.rs) | `cargo run --example tool_calling` |
 | Run tools concurrently | [`parallel_tools.rs`](examples/parallel_tools.rs) | `cargo run --example parallel_tools` |
+| Create and delete a model | [`create_model.rs`](examples/create_model.rs) | `cargo run --example create_model` |
+| Search the web | [`web_search.rs`](examples/web_search.rs) | `cargo run --example web_search` |
+| Ask a decision model | [`decisions.rs`](examples/decisions.rs) | `cargo run --example decisions` |
+| Transcribe a recording | [`audio.rs`](examples/audio.rs) | `OLLAMA_MODEL=gemma4:e2b AUDIO_FILE=recording.wav cargo run --example audio` |
+| Use the compatible routes | [`compatible_routes.rs`](examples/compatible_routes.rs) | `cargo run --example compatible_routes` |
 
-Examples make live network requests and may require a model with specific capabilities. Read the
-example source and update its model name for your Ollama installation before running it.
+Examples make live network requests and may require a model with specific capabilities. Some take the
+model from `OLLAMA_MODEL`. Read the example source, and update its model name for your Ollama
+installation where it has one, before running it.
 
 ## CLI
 
@@ -180,7 +199,10 @@ reduced feature set.
   `/api` suffix. API paths are added by the SDK.
 - The default local endpoint uses plaintext HTTP and the client sends no authentication header.
   Only connect to endpoints you trust; add authentication headers when required by your server.
-- `OLLAMA_API_HEADERS` can contain credentials. Keep it out of source control and diagnostic logs.
+- `OllamaClient::cloud(key)` and `cloud_from_env()` connect to `https://ollama.com` with an API key,
+  which the latter reads from `OLLAMA_API_KEY`. `from_env()` never sends that key.
+- `OLLAMA_API_HEADERS` can contain credentials. Keep it out of source control. Debug output of the
+  client and its configuration hides header values.
 - The client enforces a request timeout, but does **not** currently perform automatic retries.
   `max_retries` and `retry_delay` are stored configuration values only.
 - `OllamaError::is_retryable()` classifies selected failures; callers still own backoff, retry

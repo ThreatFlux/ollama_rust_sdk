@@ -1,15 +1,22 @@
 //! Main client for interacting with the Ollama API
 
 use crate::{
-    api::{blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi},
+    api::{
+        anthropic::AnthropicApi, blobs::BlobsApi, embeddings::EmbeddingsApi, models::ModelsApi,
+        openai::OpenAiApi, system_one::SystemOneApi, web::WebApi,
+    },
     builders::{chat_builder::ChatBuilder, generate_builder::GenerateBuilder},
-    config::ClientConfig,
+    config::{ClientConfig, OLLAMA_CLOUD_URL},
     error::{OllamaError, Result},
     models::{
+        create::CreateModelRequest,
         embedding::EmbedRequest,
-        model_info::{ModelInfo, ModelList, RunningModels},
+        model_info::{ModelInfo, ModelList, PushRequest, RunningModels, ShowRequest},
+        system_one::{SystemOneRequest, SystemOneResponse},
+        web::{WebFetchResponse, WebSearchRequest, WebSearchResponse},
     },
-    utils::http::HttpClient,
+    streaming::progress::{ProgressStream, ProgressUpdate},
+    utils::http::{HttpClient, read_json},
 };
 use serde_json::Value;
 use std::{env, sync::Arc, time::Duration};
@@ -74,6 +81,35 @@ impl OllamaClient {
         Self::with_config(config)
     }
 
+    /// Create a client for Ollama's hosted API at `https://ollama.com`
+    ///
+    /// Hosted models, web search and web fetch need an API key, and no local server.
+    ///
+    /// ```
+    /// use ollama_rust_sdk::OllamaClient;
+    ///
+    /// let client = OllamaClient::cloud("your-api-key")?;
+    /// assert_eq!(client.config().base_url.as_str(), "https://ollama.com/");
+    /// # Ok::<(), ollama_rust_sdk::OllamaError>(())
+    /// ```
+    pub fn cloud<K: AsRef<str>>(api_key: K) -> Result<Self> {
+        if api_key.as_ref().trim().is_empty() {
+            return Err(OllamaError::ConfigError("The Ollama API key is empty".to_string()));
+        }
+        let config = ClientConfig::builder().base_url(OLLAMA_CLOUD_URL).api_key(api_key).build()?;
+        Self::with_config(config)
+    }
+
+    /// Create a client for Ollama's hosted API with the key in `OLLAMA_API_KEY`
+    ///
+    /// [`from_env`](Self::from_env) doesn't read this variable, so the key can't reach a server
+    /// that `OLLAMA_BASE_URL` names.
+    pub fn cloud_from_env() -> Result<Self> {
+        let api_key = env::var("OLLAMA_API_KEY")
+            .map_err(|_| OllamaError::ConfigError("OLLAMA_API_KEY is not set".to_string()))?;
+        Self::cloud(api_key)
+    }
+
     /// Get the client configuration
     pub fn config(&self) -> &ClientConfig {
         &self.config
@@ -89,10 +125,7 @@ impl OllamaClient {
 
     /// Get the Ollama server version
     pub async fn version(&self) -> Result<serde_json::Value> {
-        let response = self.http_client.get("api/version").await?;
-        let json: serde_json::Value =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
-        Ok(json)
+        read_json(self.http_client.get("api/version").await?).await
     }
 
     // Generation API methods
@@ -128,12 +161,23 @@ impl OllamaClient {
         ModelsApi::show_model(&self.http_client, name).await
     }
 
+    /// Get information about a specific model, with its whole vocabulary in the metadata
+    ///
+    /// Expect a large reply. The list of tensors that the server adds is not kept.
+    pub async fn show_model_verbose(&self, name: &str) -> Result<ModelInfo> {
+        let request = ShowRequest { name: name.to_string(), verbose: Some(true) };
+        ModelsApi::show(&self.http_client, request).await
+    }
+
     /// Pull a model from the registry
     pub async fn pull_model(&self, name: &str) -> Result<()> {
         ModelsApi::pull_model(&self.http_client, name, false).await
     }
 
     /// Pull a model with streaming progress updates
+    ///
+    /// Read the stream to its end: the model is there only after the update whose `status` is
+    /// `success`, and dropping the stream earlier cancels the pull.
     pub async fn pull_model_stream(
         &self,
         name: &str,
@@ -141,12 +185,50 @@ impl OllamaClient {
         ModelsApi::pull_model_stream(&self.http_client, name).await
     }
 
-    /// Create a new model from a Modelfile
+    /// Create a model from an existing model or from uploaded files
+    ///
+    /// The call returns when the model is ready. Large imports can outlast the client's timeout,
+    /// so raise it or follow the work with [`create_stream`](Self::create_stream).
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{CreateModelRequest, OllamaClient};
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = CreateModelRequest::new("mario")
+    ///     .from_model("gemma4")
+    ///     .system("You are Mario from Super Mario Bros.");
+    /// client.create(request).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn create(&self, request: CreateModelRequest) -> Result<ProgressUpdate> {
+        ModelsApi::create(&self.http_client, request).await
+    }
+
+    /// Create a model and follow its progress
+    ///
+    /// The client's timeout covers the whole stream.
+    pub async fn create_stream(&self, request: CreateModelRequest) -> Result<ProgressStream> {
+        ModelsApi::create_stream(&self.http_client, request).await
+    }
+
+    /// Create a new model from a Modelfile, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model(&self, name: &str, modelfile: &str) -> Result<()> {
         ModelsApi::create_model(&self.http_client, name, modelfile, false).await
     }
 
-    /// Create a model with streaming progress updates
+    /// Create a model from a Modelfile with progress updates, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create_stream` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model_stream(
         &self,
         name: &str,
@@ -155,7 +237,29 @@ impl OllamaClient {
         ModelsApi::create_model_stream(&self.http_client, name, modelfile).await
     }
 
+    /// Publish a model to its registry
+    ///
+    /// Pass a name such as `namespace/model:tag`, or a [`PushRequest`] for more control. The server
+    /// must be signed in to an account that owns the namespace. Large models can outlast the
+    /// client's timeout, so raise it or follow the work with
+    /// [`push_model_stream`](Self::push_model_stream).
+    pub async fn push_model<R: Into<PushRequest>>(&self, request: R) -> Result<ProgressUpdate> {
+        ModelsApi::push(&self.http_client, request.into()).await
+    }
+
+    /// Publish a model to its registry and follow its progress
+    ///
+    /// The client's timeout covers the whole stream.
+    pub async fn push_model_stream<R: Into<PushRequest>>(
+        &self,
+        request: R,
+    ) -> Result<ProgressStream> {
+        ModelsApi::push_stream(&self.http_client, request.into()).await
+    }
+
     /// Copy a model
+    ///
+    /// The server copies what it has: parts of the model that were not pulled are left out.
     pub async fn copy_model(&self, source: &str, destination: &str) -> Result<()> {
         ModelsApi::copy_model(&self.http_client, source, destination).await
     }
@@ -170,6 +274,107 @@ impl OllamaClient {
         ModelsApi::list_running_models(&self.http_client).await
     }
 
+    // Compatible API methods
+
+    /// Use the OpenAI-compatible endpoints
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient,
+    ///     models::openai::{ChatCompletionMessage, ChatCompletionRequest},
+    /// };
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = ChatCompletionRequest::new("gemma4")
+    ///     .message(ChatCompletionMessage::user("Say hello in one sentence."));
+    /// let completion = client.openai().chat_completion(request).await?;
+    /// println!("{}", completion.message().and_then(|message| message.text()).unwrap_or_default());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn openai(&self) -> OpenAiApi {
+        OpenAiApi::new(self.http_client.clone())
+    }
+
+    /// Use the Anthropic-compatible endpoint
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient,
+    ///     models::anthropic::{InputMessage, MessagesRequest},
+    /// };
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = MessagesRequest::new("gemma4", 1024)
+    ///     .message(InputMessage::user("Say hello in one sentence."));
+    /// println!("{}", client.anthropic().message(request).await?.text());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn anthropic(&self) -> AnthropicApi {
+        AnthropicApi::new(self.http_client.clone())
+    }
+
+    // Decision API methods
+
+    /// Classify, score or judge a state with a decision model
+    ///
+    /// Decision models such as `nimble` need Ollama 0.35.0 or later.
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::{
+    ///     OllamaClient,
+    ///     models::system_one::{Answer, Question, SystemOneRequest},
+    /// };
+    ///
+    /// let client = OllamaClient::from_env()?;
+    /// let request = SystemOneRequest::new("nimble", "Our checkout has returned 500 errors.")
+    ///     .question("urgent", Question::noul("Does this need attention within the hour?"));
+    /// let response = client.system_one(&request).await?;
+    /// if let Some(Answer::Noul { noul, .. }) = response.answers.get("urgent") {
+    ///     println!("urgent with a probability of {noul}");
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn system_one(&self, request: &SystemOneRequest) -> Result<SystemOneResponse> {
+        SystemOneApi::ask(&self.http_client, request).await
+    }
+
+    // Web API methods
+
+    /// Search the web with Ollama's hosted search
+    ///
+    /// This needs a client from [`cloud`](Self::cloud); a local server answers with a 404 error.
+    ///
+    /// ```rust,no_run
+    /// # async fn run() -> ollama_rust_sdk::Result<()> {
+    /// use ollama_rust_sdk::OllamaClient;
+    ///
+    /// let client = OllamaClient::cloud_from_env()?;
+    /// for result in client.web_search("what is ollama?").await?.results {
+    ///     println!("{}: {}", result.title, result.url);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn web_search<R: Into<WebSearchRequest>>(
+        &self,
+        request: R,
+    ) -> Result<WebSearchResponse> {
+        WebApi::search(&self.http_client, request.into()).await
+    }
+
+    /// Fetch one web page with Ollama's hosted fetch
+    ///
+    /// This needs a client from [`cloud`](Self::cloud); a local server answers with a 404 error.
+    pub async fn web_fetch(&self, url: &str) -> Result<WebFetchResponse> {
+        WebApi::fetch(&self.http_client, url).await
+    }
+
     // Blob Management API methods
 
     /// Check if a blob exists
@@ -178,6 +383,8 @@ impl OllamaClient {
     }
 
     /// Create/upload a blob
+    ///
+    /// `digest` is `sha256:` followed by the lowercase hex SHA-256 of `data`.
     pub async fn create_blob(&self, digest: &str, data: Vec<u8>) -> Result<()> {
         BlobsApi::create_blob(&self.http_client, digest, data).await
     }
@@ -225,6 +432,12 @@ impl EmbedRequestBuilder {
     /// Enable/disable truncation
     pub fn truncate(mut self, truncate: bool) -> Self {
         self.request.truncate = Some(truncate);
+        self
+    }
+
+    /// Set the number of dimensions to return, for models that support shorter embeddings
+    pub fn dimensions(mut self, dimensions: u32) -> Self {
+        self.request.dimensions = Some(dimensions);
         self
     }
 
@@ -297,6 +510,11 @@ mod tests {
         let headers = parse_env_headers(raw).expect("headers");
         assert!(headers.contains(&("X-Test".to_string(), "value".to_string())));
         assert!(headers.contains(&("x-Second".to_string(), "two".to_string())));
+    }
+
+    #[test]
+    fn a_hosted_client_needs_a_key() {
+        assert!(matches!(OllamaClient::cloud("  "), Err(OllamaError::ConfigError(_))));
     }
 
     #[test]
@@ -396,6 +614,22 @@ mod tests {
 
         assert!(result.is_err());
         assert!(matches!(result.unwrap_err(), OllamaError::InvalidResponse(_)));
+    }
+
+    #[tokio::test]
+    async fn test_version_reports_an_error_status() {
+        let mock_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/version"))
+            .respond_with(ResponseTemplate::new(401).set_body_string(r#"{"error":"unauthorized"}"#))
+            .mount(&mock_server)
+            .await;
+
+        let client = OllamaClient::new(mock_server.uri()).unwrap();
+        assert!(matches!(
+            client.version().await,
+            Err(OllamaError::ServerError { status: 401, .. })
+        ));
     }
 
     #[test]
@@ -547,7 +781,7 @@ mod tests {
         let digest = "sha256:test";
         let data = b"test data".to_vec();
 
-        Mock::given(method("PUT"))
+        Mock::given(method("POST"))
             .and(path(format!("/api/blobs/{digest}")))
             .respond_with(ResponseTemplate::new(201))
             .mount(&mock_server)

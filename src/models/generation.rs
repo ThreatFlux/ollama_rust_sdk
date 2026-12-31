@@ -1,6 +1,8 @@
 //! Generation API request and response models
 
-use crate::models::common::{KeepAlive, Options, ResponseFormat};
+use crate::models::common::{KeepAlive, Options, ResponseFormat, Think};
+use crate::models::logprobs::Logprob;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Request for text generation
@@ -11,6 +13,10 @@ pub struct GenerateRequest {
 
     /// Text prompt for generation
     pub prompt: String,
+
+    /// Text after the insertion point, for models that fill in the middle
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
 
     /// Enable or disable streaming
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -32,8 +38,8 @@ pub struct GenerateRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Options>,
 
-    /// Response format (json, text)
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Response format
+    #[serde(skip_serializing_if = "ResponseFormat::is_unset")]
     pub format: Option<ResponseFormat>,
 
     /// Use raw prompt without formatting
@@ -47,6 +53,26 @@ pub struct GenerateRequest {
     /// Images to include with the prompt (for multimodal models)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub images: Option<Vec<String>>,
+
+    /// Whether and how much the model thinks before it answers
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub think: Option<Think>,
+
+    /// Whether to shorten a prompt that exceeds the context window instead of failing
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncate: Option<bool>,
+
+    /// Whether to drop the oldest tokens when the context window fills up instead of stopping
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shift: Option<bool>,
+
+    /// Whether to return the log probability of each generated token
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logprobs: Option<bool>,
+
+    /// How many of the most likely tokens to return per position, from 0 to 20
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_logprobs: Option<u32>,
 }
 
 impl GenerateRequest {
@@ -84,10 +110,16 @@ impl GenerateRequest {
         self.keep_alive = Some(keep_alive);
         self
     }
+
+    /// Set whether and how much the model thinks before it answers
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.think = Some(think.into());
+        self
+    }
 }
 
 /// Response from text generation
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GenerateResponse {
     /// The model that was used
     pub model: String,
@@ -95,8 +127,24 @@ pub struct GenerateResponse {
     /// The generated response text
     pub response: String,
 
+    /// What a thinking model reasoned before the response
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+
+    /// When the server created this response
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Timestamp>,
+
     /// Whether this is the final response
     pub done: bool,
+
+    /// Why the model stopped, such as `stop` or `length`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
+
+    /// Log probabilities of the generated tokens, if the request asked for them
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logprobs: Option<Vec<Logprob>>,
 
     /// Context for conversation continuity
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,7 +162,11 @@ pub struct GenerateResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_eval_count: Option<u32>,
 
-    /// Prompt evaluation duration in nanoseconds
+    /// Prompt tokens read from the cache, which are part of `prompt_eval_count`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_eval_cached_count: Option<u32>,
+
+    /// Prompt evaluation duration in nanoseconds, without the cached tokens
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_eval_duration: Option<u64>,
 
@@ -129,10 +181,13 @@ pub struct GenerateResponse {
 
 impl GenerateResponse {
     /// Get tokens per second for prompt evaluation
+    ///
+    /// Cached tokens don't count, because the duration doesn't cover them.
     pub fn prompt_eval_rate(&self) -> Option<f64> {
         match (self.prompt_eval_count, self.prompt_eval_duration) {
             (Some(count), Some(duration)) if duration > 0 => {
-                Some(f64::from(count) / (duration as f64 / 1e9))
+                let cached = self.prompt_eval_cached_count.unwrap_or(0);
+                Some(f64::from(count.saturating_sub(cached)) / (duration as f64 / 1e9))
             }
             _ => None,
         }
@@ -196,6 +251,7 @@ mod tests {
             prompt_eval_duration: Some(1_000_000_000), // 1 second
             eval_count: Some(20),
             eval_duration: Some(1_000_000_000), // 1 second
+            ..Default::default()
         };
 
         assert_eq!(response.prompt_eval_rate(), Some(10.0));

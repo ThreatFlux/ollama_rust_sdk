@@ -5,7 +5,7 @@ use crate::{
     error::Result,
     models::{
         chat::{ChatMessage, ChatRequest, ChatResponse, ToolChoice},
-        common::{KeepAlive, Options, ResponseFormat, Tool},
+        common::{KeepAlive, Options, ResponseFormat, Think, Tool},
     },
     streaming::stream::ChatStream,
     utils::http::HttpClient,
@@ -113,9 +113,17 @@ impl ChatBuilder {
         self
     }
 
-    /// Set response format
+    /// Set response format, such as JSON that matches a schema
     pub fn format(mut self, format: ResponseFormat) -> Self {
         self.request.format = Some(format);
+        self
+    }
+
+    /// Set whether and how much the model thinks before it answers
+    ///
+    /// Pass a boolean or a level that the model defines, such as "low" or "high".
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.request.think = Some(think.into());
         self
     }
 
@@ -131,9 +139,36 @@ impl ChatBuilder {
         self
     }
 
-    /// Set tool choice strategy
+    /// Set tool choice strategy, which Ollama's native chat endpoint ignores
     pub fn tool_choice(mut self, choice: ToolChoice) -> Self {
         self.request.tool_choice = Some(choice);
+        self
+    }
+
+    /// Set whether to shorten a prompt that exceeds the context window instead of failing
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.request.truncate = Some(truncate);
+        self
+    }
+
+    /// Set whether to drop the oldest tokens when the context window fills up instead of stopping
+    pub fn shift(mut self, shift: bool) -> Self {
+        self.request.shift = Some(shift);
+        self
+    }
+
+    /// Return the log probability of each generated token
+    pub fn logprobs(mut self, logprobs: bool) -> Self {
+        self.request.logprobs = Some(logprobs);
+        self
+    }
+
+    /// Return this many of the most likely tokens per position, from 0 to 20
+    ///
+    /// The server ignores the number unless log probabilities are on, so this turns them on.
+    pub fn top_logprobs(mut self, top_logprobs: u32) -> Self {
+        self.request.logprobs = Some(true);
+        self.request.top_logprobs = Some(top_logprobs);
         self
     }
 
@@ -181,6 +216,28 @@ mod tests {
 
         let options = builder.request.options.unwrap();
         assert_eq!(options.temperature, Some(0.7));
+    }
+
+    #[test]
+    fn current_controls_reach_the_request() {
+        let config = crate::config::ClientConfig::default();
+        let http_client = Arc::new(crate::utils::http::HttpClient::new(config).unwrap());
+        let builder = ChatBuilder::new(http_client)
+            .model("test")
+            .format(ResponseFormat::Json)
+            .think("high")
+            .keep_alive(KeepAlive::Forever)
+            .truncate(false)
+            .shift(false)
+            .top_logprobs(3);
+
+        let mut request = serde_json::to_value(&builder.request).unwrap();
+        request.as_object_mut().unwrap().retain(|name, _| name != "messages" && name != "stream");
+        let expected = json!({
+            "model": "test", "format": "json", "think": "high", "keep_alive": -1,
+            "truncate": false, "shift": false, "logprobs": true, "top_logprobs": 3
+        });
+        assert_eq!(request, expected);
     }
 
     #[test]

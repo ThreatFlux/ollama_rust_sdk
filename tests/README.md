@@ -92,6 +92,18 @@ Located in the `tests/` directory for end-to-end testing:
 - Performance metrics collection
 - Embedding generation testing
 
+**Wire contracts**:
+
+These compare requests and replies with payloads shaped as Ollama documents them, on a mock server:
+`stream_framing.rs`, `model_management.rs`, `generation_fields.rs`, `web_tools.rs`, `system_one.rs`,
+`openai_compat.rs`, `audio.rs`, `anthropic_compat.rs` and `timestamp_wire_contract.rs`.
+
+**Live API (`tests/live_api.rs`)**:
+- Runs only when `TEST_MODEL` names an installed completion model, and fails when the server
+  disagrees with the SDK. The "Ollama Integration Tests" workflow runs it in CI.
+- Uploads a blob, creates and deletes a model under a name that is new in each run, and checks
+  streams, keep-alive, schemas, log probabilities, model details and the compatible routes
+
 **Performance Testing (`tests/performance.rs`)**:
 - Generation performance with different prompt sizes
 - Streaming performance measurement
@@ -132,6 +144,9 @@ cargo test --lib -- --nocapture
 ```bash
 # Run integration tests (requires Ollama server)
 cargo test --test integration
+
+# Run the live API checks one at a time, because they load and unload models
+TEST_MODEL="your-installed-model" cargo test --test live_api -- --test-threads=1
 
 # Run performance tests
 cargo test --test performance

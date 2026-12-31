@@ -108,7 +108,7 @@ dev-setup: hooks-install ## Install the pinned development tools used by CI
 	@rustup component add --toolchain $(RUST_TOOLCHAIN) rustfmt clippy llvm-tools-preview
 	@cargo install cargo-audit --locked --version 0.23.0
 	@cargo install cargo-deny --locked --version 0.22.3
-	@cargo install cargo-hack --locked --version 0.6.47
+	@cargo install cargo-hack --locked --version 0.6.48
 	@cargo install cargo-llvm-cov --locked --version 0.9.4
 
 setup-dev: dev-setup ## (Deprecated) Use `make dev-setup` instead

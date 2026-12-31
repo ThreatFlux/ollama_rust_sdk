@@ -354,21 +354,21 @@ curl http://localhost:11434/api/embeddings \
 # Pull Qwen3 30B A3B model
 curl http://localhost:11434/api/pull \
   -d '{
-    "name": "qwen3:30b-a3b",
+    "model": "qwen3:30b-a3b",
     "stream": true
   }'
 
 # Pull GPT-OSS 20B model
 curl http://localhost:11434/api/pull \
   -d '{
-    "name": "gpt-oss:20b",
+    "model": "gpt-oss:20b",
     "stream": true
   }'
 
 # Pull Qwen3 Embedding model
 curl http://localhost:11434/api/pull \
   -d '{
-    "name": "qwen3-embedding:8b",
+    "model": "qwen3-embedding:8b",
     "stream": true
   }'
 ```
@@ -377,7 +377,7 @@ curl http://localhost:11434/api/pull \
 ```bash
 curl http://localhost:11434/api/pull \
   -d '{
-    "name": "qwen3:30b-a3b",
+    "model": "qwen3:30b-a3b",
     "stream": false
   }'
 ```
@@ -386,8 +386,10 @@ curl http://localhost:11434/api/pull \
 ```bash
 curl http://localhost:11434/api/create \
   -d '{
-    "name": "qwen3-custom",
-    "modelfile": "FROM qwen3:30b-a3b\nSYSTEM You are a specialized AI assistant for coding tasks.\nPARAMETER temperature 0.7\nPARAMETER num_ctx 8192",
+    "model": "qwen3-custom",
+    "from": "qwen3:30b-a3b",
+    "system": "You are a specialized AI assistant for coding tasks.",
+    "parameters": {"temperature": 0.7, "num_ctx": 8192},
     "stream": true
   }'
 ```
@@ -396,8 +398,8 @@ curl http://localhost:11434/api/create \
 ```bash
 curl http://localhost:11434/api/create \
   -d '{
-    "name": "qwen3:30b-quantized",
-    "modelfile": "FROM qwen3:30b-a3b",
+    "model": "qwen3:30b-quantized",
+    "from": "qwen3:30b-a3b-fp16",
     "quantize": "q4_K_M",
     "stream": false
   }'
@@ -416,7 +418,7 @@ curl http://localhost:11434/api/copy \
 ```bash
 curl -X DELETE http://localhost:11434/api/delete \
   -d '{
-    "name": "qwen3:old"
+    "model": "qwen3:old"
   }'
 ```
 
@@ -424,7 +426,7 @@ curl -X DELETE http://localhost:11434/api/delete \
 ```bash
 curl http://localhost:11434/api/show \
   -d '{
-    "name": "qwen3:30b-a3b"
+    "model": "qwen3:30b-a3b"
   }'
 ```
 
@@ -432,7 +434,7 @@ curl http://localhost:11434/api/show \
 ```bash
 curl http://localhost:11434/api/show \
   -d '{
-    "name": "qwen3:30b-a3b",
+    "model": "qwen3:30b-a3b",
     "verbose": true
   }'
 ```

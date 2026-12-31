@@ -4,8 +4,11 @@ use crate::{
     config::ClientConfig,
     error::{OllamaError, Result},
 };
-use reqwest::{Client, RequestBuilder, Response};
-use serde::Serialize;
+use reqwest::{
+    Client, RequestBuilder, Response,
+    header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, HeaderName, HeaderValue, PROXY_AUTHORIZATION},
+};
+use serde::{Serialize, de::DeserializeOwned};
 
 /// HTTP client wrapper for Ollama API requests
 #[derive(Debug, Clone)]
@@ -66,21 +69,65 @@ impl HttpClient {
     }
 
     /// Send a request with common headers and error handling
-    async fn send_request(&self, mut request: RequestBuilder) -> Result<Response> {
-        // Add custom headers
+    ///
+    /// Headers set on the request itself take precedence over configured headers, and each header
+    /// is sent once. A body without an explicit content type is sent as JSON.
+    async fn send_request(&self, request: RequestBuilder) -> Result<Response> {
+        let mut request = request.build()?;
+        let headers = request.headers_mut();
+
         for (key, value) in &self.config.headers {
-            request = request.header(key, value);
+            let (name, value) = parse_header(key, value)?;
+            headers.entry(name).or_insert(value);
         }
 
-        // Add content type for JSON requests
-        request = request.header("Content-Type", "application/json");
+        if request.body().is_some() {
+            request
+                .headers_mut()
+                .entry(CONTENT_TYPE)
+                .or_insert(HeaderValue::from_static("application/json"));
+        }
 
-        let response = request.send().await.map_err(|e| {
-            if e.is_timeout() { OllamaError::Timeout } else { OllamaError::NetworkError(e) }
-        })?;
-
-        Ok(response)
+        Ok(self.client.execute(request).await?)
     }
+}
+
+/// Turn a non-success status into a `ServerError` that holds the response body.
+pub(crate) async fn expect_success(response: Response) -> Result<Response> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    Err(OllamaError::ServerError {
+        status: status.as_u16(),
+        message: response.text().await.unwrap_or_default(),
+    })
+}
+
+/// Read a successful response as JSON.
+pub(crate) async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    decode_json(expect_success(response).await?).await
+}
+
+/// Read a body as JSON, whatever the status.
+pub(crate) async fn decode_json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let body = response.bytes().await?;
+    serde_json::from_slice(&body).map_err(|e| OllamaError::InvalidResponse(e.to_string()))
+}
+
+/// Parse a configured header, naming the header but never its value when it is invalid.
+fn parse_header(key: &str, value: &str) -> Result<(HeaderName, HeaderValue)> {
+    let name = HeaderName::try_from(key)
+        .map_err(|_| OllamaError::ConfigError(format!("Invalid header name '{key}'")))?;
+    let mut value = HeaderValue::try_from(value)
+        .map_err(|_| OllamaError::ConfigError(format!("Invalid value for header '{name}'")))?;
+    value.set_sensitive(is_credential_header(&name));
+    Ok((name, value))
+}
+
+/// Whether a header usually carries a credential and must stay out of diagnostics.
+fn is_credential_header(name: &HeaderName) -> bool {
+    [AUTHORIZATION, PROXY_AUTHORIZATION, COOKIE].contains(name) || name == "x-api-key"
 }
 
 /// Builder for POST requests
@@ -99,6 +146,12 @@ impl PostRequestBuilder<'_> {
     /// Set raw body
     pub fn body<T: Into<reqwest::Body>>(mut self, body: T) -> Self {
         self.request = self.request.body(body);
+        self
+    }
+
+    /// Set a form body with files
+    pub fn multipart(mut self, form: reqwest::multipart::Form) -> Self {
+        self.request = self.request.multipart(form);
         self
     }
 
@@ -179,12 +232,66 @@ impl DeleteRequestBuilder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     #[test]
     fn test_http_client_creation() {
         let config = ClientConfig::default();
         let client = HttpClient::new(config);
         assert!(client.is_ok());
+    }
+
+    #[tokio::test]
+    async fn configured_and_request_headers_are_each_sent_once() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let config = ClientConfig::builder()
+            .base_url(server.uri())
+            .header("X-Tenant", "example")
+            .header("content-type", "text/plain")
+            .build()
+            .unwrap();
+        let client = HttpClient::new(config).unwrap();
+
+        client.post("json").json(&serde_json::json!({"a": 1})).send().await.unwrap();
+        client
+            .post("binary")
+            .header("Content-Type", "application/octet-stream")
+            .body(vec![0xff_u8])
+            .send()
+            .await
+            .unwrap();
+
+        let requests = server.received_requests().await.unwrap();
+        for (request, expected) in
+            requests.iter().zip(["application/json", "application/octet-stream"])
+        {
+            let sent: Vec<_> = request.headers.get_all("content-type").iter().collect();
+            assert_eq!(sent, [expected]);
+            assert_eq!(request.headers["x-tenant"], "example");
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_configured_headers_are_reported_without_their_value() {
+        let config = ClientConfig::builder().header("X-Secret", "to\nken").build().unwrap();
+        let client = HttpClient::new(config).unwrap();
+
+        let error = client.get("api/tags").await.unwrap_err().to_string();
+        assert!(error.contains("x-secret"), "{error}");
+        assert!(!error.contains("ken"), "{error}");
+    }
+
+    #[test]
+    fn credential_headers_are_marked_sensitive() {
+        for name in ["Authorization", "X-Api-Key", "Cookie", "Proxy-Authorization"] {
+            assert!(parse_header(name, "secret").unwrap().1.is_sensitive(), "{name}");
+        }
+        assert!(!parse_header("X-Tenant", "example").unwrap().1.is_sensitive());
     }
 
     #[test]

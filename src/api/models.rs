@@ -1,14 +1,23 @@
 //! Models API implementation
 
+#[allow(deprecated)]
+use crate::models::model_info::CreateRequest;
 use crate::{
     error::{OllamaError, Result},
-    models::model_info::{
-        CopyRequest, CreateRequest, DeleteRequest, ModelInfo, ModelList, PullRequest,
-        RunningModels, ShowRequest,
+    models::{
+        create::CreateModelRequest,
+        model_info::{
+            CopyRequest, DeleteRequest, ModelInfo, ModelList, PullRequest, PushRequest,
+            RunningModels, ShowRequest,
+        },
     },
-    utils::http::HttpClient,
+    streaming::{
+        ndjson::NdjsonStream,
+        progress::{ProgressStream, ProgressUpdate},
+    },
+    utils::http::{HttpClient, decode_json, expect_success},
 };
-use futures_util::StreamExt;
+use reqwest::Response;
 use std::sync::Arc;
 
 /// API implementation for model management
@@ -29,8 +38,7 @@ impl ModelsApi {
             });
         }
 
-        let model_list: ModelList =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let model_list: ModelList = decode_json(response).await?;
 
         Ok(model_list)
     }
@@ -40,14 +48,20 @@ impl ModelsApi {
     /// # Errors
     /// Returns an error if the HTTP request fails, the model is not found, or the server returns an error.
     pub async fn show_model(http_client: &Arc<HttpClient>, name: &str) -> Result<ModelInfo> {
-        let request = ShowRequest { name: name.to_string(), verbose: Some(false) };
+        Self::show(http_client, ShowRequest { name: name.to_string(), verbose: Some(false) }).await
+    }
 
+    /// Get information about a specific model, including the large fields if `verbose` is set
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails, the model is not found, or the server returns an error.
+    pub async fn show(http_client: &Arc<HttpClient>, request: ShowRequest) -> Result<ModelInfo> {
         let response = http_client.post("api/show").json(&request).send().await?;
 
         if !response.status().is_success() {
             let status = response.status().as_u16();
             return Err(match status {
-                404 => OllamaError::ModelNotFound(name.to_string()),
+                404 => OllamaError::ModelNotFound(request.name),
                 _ => OllamaError::ServerError {
                     status,
                     message: response.text().await.unwrap_or_default(),
@@ -55,8 +69,7 @@ impl ModelsApi {
             });
         }
 
-        let model_info: ModelInfo =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let model_info: ModelInfo = decode_json(response).await?;
 
         Ok(model_info)
     }
@@ -69,20 +82,7 @@ impl ModelsApi {
         let request = PullRequest { name: name.to_string(), stream: Some(stream), insecure: None };
 
         let response = http_client.post("api/pull").json(&request).send().await?;
-
-        if !response.status().is_success() {
-            return Err(OllamaError::ServerError {
-                status: response.status().as_u16(),
-                message: response.text().await.unwrap_or_default(),
-            });
-        }
-
-        if !stream {
-            let _: serde_json::Value =
-                response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
-        }
-
-        Ok(())
+        finish(response, stream).await
     }
 
     /// Pull a model with streaming progress
@@ -97,30 +97,46 @@ impl ModelsApi {
         if !response.status().is_success() {
             return Err(OllamaError::ServerError {
                 status: response.status().as_u16(),
-                message: "Pull stream request failed".to_string(),
+                message: response.text().await.unwrap_or_default(),
             });
         }
 
-        let stream = response.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                for line in text.lines() {
-                    if !line.trim().is_empty() {
-                        match serde_json::from_str::<serde_json::Value>(line) {
-                            Ok(progress) => return Ok(progress),
-                            Err(e) => return Err(OllamaError::InvalidResponse(e.to_string())),
-                        }
-                    }
-                }
-                Err(OllamaError::InvalidResponse("Empty chunk".to_string()))
-            }
-            Err(e) => Err(OllamaError::StreamError(e.to_string())),
-        });
-
-        Ok(stream)
+        Ok(NdjsonStream::ending_with(response.bytes_stream(), reports_success))
     }
 
-    /// Create a new model
+    /// Create a model from an existing model or from uploaded files, without progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn create(
+        http_client: &Arc<HttpClient>,
+        mut request: CreateModelRequest,
+    ) -> Result<ProgressUpdate> {
+        request.stream = Some(false);
+        ProgressUpdate::read_final(http_client.post("api/create").json(&request).send().await?)
+            .await
+    }
+
+    /// Create a model from an existing model or from uploaded files, with progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn create_stream(
+        http_client: &Arc<HttpClient>,
+        mut request: CreateModelRequest,
+    ) -> Result<ProgressStream> {
+        request.stream = Some(true);
+        let response = http_client.post("api/create").json(&request).send().await?;
+        let response = expect_success(response).await?;
+        Ok(ProgressStream::new(response))
+    }
+
+    /// Create a new model from a Modelfile, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model(
         http_client: &Arc<HttpClient>,
         name: &str,
@@ -135,18 +151,15 @@ impl ModelsApi {
         };
 
         let response = http_client.post("api/create").json(&request).send().await?;
-
-        if !response.status().is_success() {
-            return Err(OllamaError::ServerError {
-                status: response.status().as_u16(),
-                message: response.text().await.unwrap_or_default(),
-            });
-        }
-
-        Ok(())
+        finish(response, stream).await
     }
 
-    /// Create a model with streaming progress
+    /// Create a model from a Modelfile with streaming progress, which current servers refuse
+    #[deprecated(
+        since = "0.3.0",
+        note = "Ollama no longer accepts a Modelfile; use `create_stream` with a `CreateModelRequest`"
+    )]
+    #[allow(deprecated)]
     pub async fn create_model_stream(
         http_client: &Arc<HttpClient>,
         name: &str,
@@ -164,27 +177,37 @@ impl ModelsApi {
         if !response.status().is_success() {
             return Err(OllamaError::ServerError {
                 status: response.status().as_u16(),
-                message: "Create stream request failed".to_string(),
+                message: response.text().await.unwrap_or_default(),
             });
         }
 
-        let stream = response.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                for line in text.lines() {
-                    if !line.trim().is_empty() {
-                        match serde_json::from_str::<serde_json::Value>(line) {
-                            Ok(progress) => return Ok(progress),
-                            Err(e) => return Err(OllamaError::InvalidResponse(e.to_string())),
-                        }
-                    }
-                }
-                Err(OllamaError::InvalidResponse("Empty chunk".to_string()))
-            }
-            Err(e) => Err(OllamaError::StreamError(e.to_string())),
-        });
+        Ok(NdjsonStream::ending_with(response.bytes_stream(), reports_success))
+    }
 
-        Ok(stream)
+    /// Publish a model to its registry, without progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn push(
+        http_client: &Arc<HttpClient>,
+        mut request: PushRequest,
+    ) -> Result<ProgressUpdate> {
+        request.stream = Some(false);
+        ProgressUpdate::read_final(http_client.post("api/push").json(&request).send().await?).await
+    }
+
+    /// Publish a model to its registry, with progress updates
+    ///
+    /// # Errors
+    /// Returns an error if the HTTP request fails or the server returns an error.
+    pub async fn push_stream(
+        http_client: &Arc<HttpClient>,
+        mut request: PushRequest,
+    ) -> Result<ProgressStream> {
+        request.stream = Some(true);
+        let response = http_client.post("api/push").json(&request).send().await?;
+        let response = expect_success(response).await?;
+        Ok(ProgressStream::new(response))
     }
 
     /// Copy a model
@@ -243,11 +266,26 @@ impl ModelsApi {
             });
         }
 
-        let running_models: RunningModels =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let running_models: RunningModels = decode_json(response).await?;
 
         Ok(running_models)
     }
+}
+
+/// Wait until an operation is done, whether or not the server reports its progress.
+///
+/// Dropping a progress stream would cancel the operation, so it is followed to its end.
+async fn finish(response: Response, stream: bool) -> Result<()> {
+    if stream {
+        ProgressStream::new(expect_success(response).await?).wait().await
+    } else {
+        ProgressUpdate::read_final(response).await.map(|_| ())
+    }
+}
+
+/// Whether an untyped progress update reports success.
+fn reports_success(update: &serde_json::Value) -> bool {
+    update["status"] == "success"
 }
 
 #[cfg(test)]
@@ -431,7 +469,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/pull"))
             .and(body_json(&expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"status":"success"}"#))
             .mount(&mock_server)
             .await;
 
@@ -455,7 +493,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/pull"))
             .and(body_json(&expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"status":"success"}"#))
             .mount(&mock_server)
             .await;
 
@@ -467,6 +505,33 @@ mod tests {
 
         let result = ModelsApi::pull_model(&http_client, "llama3:latest", true).await;
         assert!(result.is_ok());
+    }
+
+    #[tokio::test]
+    #[allow(deprecated)]
+    async fn operations_that_stream_are_followed_to_their_end() {
+        let progress = "{\"status\":\"pulling manifest\"}\n";
+        for (rest, succeeds) in [
+            ("{\"status\":\"success\"}\n", true),
+            ("{\"error\":\"disk full\"}\n", false),
+            ("", false),
+        ] {
+            let mock_server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_string(format!("{progress}{rest}")),
+                )
+                .expect(2)
+                .mount(&mock_server)
+                .await;
+            let config = ClientConfig::new(mock_server.uri()).unwrap();
+            let http_client = Arc::new(HttpClient::new(config).unwrap());
+
+            let pulled = ModelsApi::pull_model(&http_client, "llama3", true).await;
+            assert_eq!(pulled.is_ok(), succeeds, "{rest}: {pulled:?}");
+            let created = ModelsApi::create_model(&http_client, "mario", "FROM llama3", true).await;
+            assert_eq!(created.is_ok(), succeeds, "{rest}: {created:?}");
+        }
     }
 
     #[tokio::test]
@@ -497,6 +562,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(deprecated)]
     async fn test_create_model_success() {
         let mock_server = MockServer::start().await;
 
@@ -510,7 +576,7 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/create"))
             .and(body_json(&expected_request))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"status":"success"}"#))
             .mount(&mock_server)
             .await;
 
@@ -704,6 +770,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn test_create_request_creation() {
         let request = CreateRequest {
             name: "test-model".to_string(),

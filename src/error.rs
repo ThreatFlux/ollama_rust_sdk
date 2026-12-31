@@ -10,7 +10,7 @@ pub type Result<T> = std::result::Result<T, OllamaError>;
 pub enum OllamaError {
     /// Network-related errors (connection issues, timeouts, etc.)
     #[error("Network error: {0}")]
-    NetworkError(#[from] reqwest::Error),
+    NetworkError(#[source] reqwest::Error),
 
     /// JSON serialization/deserialization errors
     #[error("JSON error: {0}")]
@@ -75,6 +75,13 @@ pub enum OllamaError {
     /// Generic error for other cases
     #[error("Ollama error: {0}")]
     Other(String),
+}
+
+impl From<reqwest::Error> for OllamaError {
+    /// A passed deadline is a `Timeout`, wherever in the exchange it struck.
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_timeout() { Self::Timeout } else { Self::NetworkError(error) }
+    }
 }
 
 impl OllamaError {

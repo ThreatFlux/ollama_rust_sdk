@@ -3,9 +3,9 @@
 use crate::{
     error::{OllamaError, Result},
     models::generation::{GenerateRequest, GenerateResponse},
-    utils::http::HttpClient,
+    streaming::ndjson::NdjsonStream,
+    utils::http::{HttpClient, decode_json},
 };
-use futures_util::StreamExt;
 use std::sync::Arc;
 
 /// API implementation for text generation
@@ -31,13 +31,15 @@ impl GenerateApi {
             });
         }
 
-        let generate_response: GenerateResponse =
-            response.json().await.map_err(|e| OllamaError::InvalidResponse(e.to_string()))?;
+        let generate_response: GenerateResponse = decode_json(response).await?;
 
         Ok(generate_response)
     }
 
     /// Generate text completion with streaming
+    ///
+    /// The stream ends after the response whose `done` is true, or after its first error. A stream
+    /// that the server closes early ends with an error.
     ///
     /// # Errors
     /// Returns an error if the HTTP request fails or the server returns an error.
@@ -52,27 +54,13 @@ impl GenerateApi {
         if !response.status().is_success() {
             return Err(OllamaError::ServerError {
                 status: response.status().as_u16(),
-                message: "Stream request failed".to_string(),
+                message: response.text().await.unwrap_or_default(),
             });
         }
 
-        let stream = response.bytes_stream().map(|chunk| match chunk {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                for line in text.lines() {
-                    if !line.trim().is_empty() {
-                        match serde_json::from_str::<GenerateResponse>(line) {
-                            Ok(response) => return Ok(response),
-                            Err(e) => return Err(OllamaError::InvalidResponse(e.to_string())),
-                        }
-                    }
-                }
-                Err(OllamaError::InvalidResponse("Empty chunk".to_string()))
-            }
-            Err(e) => Err(OllamaError::StreamError(e.to_string())),
-        });
-
-        Ok(stream)
+        Ok(NdjsonStream::until(response.bytes_stream(), |response: &GenerateResponse| {
+            response.done
+        }))
     }
 }
 

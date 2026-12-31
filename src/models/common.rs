@@ -30,6 +30,10 @@ pub struct Options {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top_p: Option<f64>,
 
+    /// Drops tokens less likely than this share of the most likely token's probability. (0.0 to 1.0)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_p: Option<f64>,
+
     /// Tail free sampling is used to reduce the impact of less probable tokens from the output. (0.1 to 1.0)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tfs_z: Option<f64>,
@@ -147,6 +151,12 @@ impl Options {
         self
     }
 
+    /// Set min_p (0.0 to 1.0)
+    pub fn min_p(mut self, min_p: f64) -> Self {
+        self.min_p = Some(min_p);
+        self
+    }
+
     /// Set the number of tokens to predict
     pub fn num_predict(mut self, num_predict: i32) -> Self {
         self.num_predict = Some(num_predict);
@@ -173,7 +183,7 @@ impl Options {
 }
 
 /// Tool function definition for function calling
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolFunction {
     /// Function name
     pub name: String,
@@ -186,7 +196,7 @@ pub struct ToolFunction {
 }
 
 /// Tool definition for function calling
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tool {
     /// Tool type (currently only "function" is supported)
     #[serde(rename = "type")]
@@ -207,7 +217,7 @@ impl Tool {
 }
 
 /// Tool call made by the model
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ToolCall {
     /// Tool call ID (optional - some models don't provide this)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -222,8 +232,12 @@ pub struct ToolCall {
 }
 
 /// Function call details
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FunctionCall {
+    /// Position of this call among the calls of one message
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<u32>,
+
     /// Function name
     pub name: String,
 
@@ -265,6 +279,45 @@ mod arguments_serde {
     }
 }
 
+/// Whether and how much a thinking model reasons before it answers
+///
+/// Leave the request's `think` unset to use the model's default. The values that a model supports
+/// are in the `thinking` field of its [`ModelInfo`](crate::models::model_info::ModelInfo).
+///
+/// ```
+/// use ollama_rust_sdk::models::common::Think;
+///
+/// assert_eq!(Think::from(true), Think::Enabled(true));
+/// assert_eq!(Think::from("high"), Think::Level("high".to_string()));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+#[non_exhaustive]
+pub enum Think {
+    /// Turn thinking on or off
+    Enabled(bool),
+    /// Think at a level that the model defines, such as "low" or "high"
+    Level(String),
+}
+
+impl From<bool> for Think {
+    fn from(enabled: bool) -> Self {
+        Self::Enabled(enabled)
+    }
+}
+
+impl From<&str> for Think {
+    fn from(level: &str) -> Self {
+        Self::Level(level.to_string())
+    }
+}
+
+impl From<String> for Think {
+    fn from(level: String) -> Self {
+        Self::Level(level)
+    }
+}
+
 /// Usage statistics for API calls
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Usage {
@@ -278,27 +331,110 @@ pub struct Usage {
     pub total_tokens: u32,
 }
 
-/// Format types for responses
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Format of the generated output
+///
+/// ```
+/// use ollama_rust_sdk::models::common::ResponseFormat;
+/// use serde_json::json;
+///
+/// let format = ResponseFormat::Schema(json!({
+///     "type": "object",
+///     "properties": {"capital": {"type": "string"}},
+///     "required": ["capital"]
+/// }));
+/// # assert_eq!(serde_json::to_value(format).unwrap()["type"], "object");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ResponseFormat {
-    /// Default text format
+    /// Ordinary text, which requests select by sending no format
     #[default]
     Text,
-    /// JSON format
+    /// Any JSON value
     Json,
+    /// JSON that matches a JSON Schema object
+    Schema(Value),
 }
 
-/// Keep alive configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
+impl ResponseFormat {
+    /// Whether a request should leave its format out
+    ///
+    /// The server knows no name for ordinary text and refuses the string "text".
+    #[allow(clippy::ref_option)] // serde passes a reference to the field
+    pub(crate) fn is_unset(format: &Option<Self>) -> bool {
+        matches!(format, None | Some(Self::Text))
+    }
+}
+
+impl Serialize for ResponseFormat {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Text => serializer.serialize_str("text"),
+            Self::Json => serializer.serialize_str("json"),
+            Self::Schema(schema) => schema.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ResponseFormat {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Value::deserialize(deserializer)? {
+            Value::String(name) if name == "json" => Ok(Self::Json),
+            Value::String(name) if name.is_empty() || name == "text" => Ok(Self::Text),
+            schema @ Value::Object(_) => Ok(Self::Schema(schema)),
+            _ => {
+                Err(serde::de::Error::custom("expected \"text\", \"json\" or a JSON Schema object"))
+            }
+        }
+    }
+}
+
+/// How long the server keeps a model loaded after a request
+///
+/// Leave the request's `keep_alive` unset to use the server's own default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeepAlive {
-    /// Keep alive duration as string (e.g., "5m", "1h")
+    /// Keep the model loaded for a duration string such as "5m" or "1h"
     Duration(String),
-    /// Keep alive as seconds
+    /// Keep the model loaded for a number of seconds, where 0 unloads it after the request
     Seconds(u64),
-    /// Disable keep alive
+    /// Don't keep the model loaded: unload it as soon as the request is done
     Never,
+    /// Keep the model loaded until the server needs the memory or is told to unload it
+    Forever,
+}
+
+impl Serialize for KeepAlive {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Duration(duration) => serializer.serialize_str(duration),
+            Self::Seconds(seconds) => serializer.serialize_u64(*seconds),
+            // A null would select the server's default instead of unloading the model.
+            Self::Never => serializer.serialize_u64(0),
+            // The server reads every negative value as "no expiry".
+            Self::Forever => serializer.serialize_i64(-1),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for KeepAlive {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Text(String),
+            Seconds(u64),
+            Number(f64),
+        }
+
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Text(duration) => Self::Duration(duration),
+            Wire::Seconds(seconds) => Self::Seconds(seconds),
+            Wire::Number(seconds) if seconds < 0.0 => Self::Forever,
+            Wire::Number(seconds) => Self::Duration(format!("{seconds}s")),
+        })
+    }
 }
 
 impl Default for KeepAlive {
@@ -368,6 +504,60 @@ mod tests {
     }
 
     #[test]
+    fn response_formats_round_trip() {
+        let schema = serde_json::json!({"type": "array", "items": {"type": "integer"}});
+        for (format, wire) in [
+            (ResponseFormat::Text, serde_json::json!("text")),
+            (ResponseFormat::Json, serde_json::json!("json")),
+            (ResponseFormat::Schema(schema.clone()), schema),
+        ] {
+            assert_eq!(serde_json::to_value(&format).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<ResponseFormat>(wire).unwrap(), format);
+        }
+        assert!(serde_json::from_str::<ResponseFormat>("\"yaml\"").is_err());
+    }
+
+    #[test]
+    fn requests_send_a_schema_as_an_object_and_leave_text_out() {
+        use crate::models::{chat::ChatRequest, generation::GenerateRequest};
+
+        let wire = |format: ResponseFormat| {
+            let chat = ChatRequest { format: Some(format.clone()), ..ChatRequest::new("gemma4") };
+            let generate = GenerateRequest::new("gemma4", "Hi").format(format);
+            let chat = serde_json::to_value(chat).unwrap().get("format").cloned();
+            assert_eq!(serde_json::to_value(generate).unwrap().get("format").cloned(), chat);
+            chat
+        };
+        let schema = serde_json::json!({"type": "object"});
+        assert_eq!(wire(ResponseFormat::Schema(schema.clone())), Some(schema));
+        assert_eq!(wire(ResponseFormat::Json), Some(serde_json::json!("json")));
+        assert_eq!(wire(ResponseFormat::Text), None);
+    }
+
+    #[test]
+    fn keep_alive_uses_the_values_the_server_understands() {
+        let cases = [
+            (KeepAlive::Duration("10m".to_string()), serde_json::json!("10m")),
+            (KeepAlive::Seconds(300), serde_json::json!(300)),
+            (KeepAlive::Seconds(0), serde_json::json!(0)),
+            (KeepAlive::Forever, serde_json::json!(-1)),
+        ];
+        for (keep_alive, wire) in cases {
+            assert_eq!(serde_json::to_value(&keep_alive).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<KeepAlive>(wire).unwrap(), keep_alive);
+        }
+        assert_eq!(serde_json::to_value(KeepAlive::Never).unwrap(), serde_json::json!(0));
+
+        let from_wire = |wire| serde_json::from_value::<Option<KeepAlive>>(wire).unwrap();
+        assert_eq!(from_wire(serde_json::json!(null)), None);
+        assert_eq!(from_wire(serde_json::json!(-0.5)), Some(KeepAlive::Forever));
+        assert_eq!(
+            from_wire(serde_json::json!(1.5)),
+            Some(KeepAlive::Duration("1.5s".to_string()))
+        );
+    }
+
+    #[test]
     fn test_function_call_arguments_deserialization_string() {
         // Test deserialization from JSON string
         let json = r#"{"name": "test_function", "arguments": "{\"param\": \"value\"}"}"#;
@@ -403,6 +593,7 @@ mod tests {
     #[test]
     fn test_function_call_arguments_serialization() {
         let function_call = FunctionCall {
+            index: None,
             name: "test_function".to_string(),
             arguments: serde_json::json!({"param": "value"}),
         };
@@ -439,6 +630,7 @@ mod tests {
             id: Some("call_456".to_string()),
             tool_type: Some("function".to_string()),
             function: FunctionCall {
+                index: None,
                 name: "get_weather".to_string(),
                 arguments: serde_json::json!({"location": "New York"}),
             },

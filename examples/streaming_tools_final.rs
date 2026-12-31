@@ -64,17 +64,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     print!("Streaming: ");
     while let Some(chunk) = stream.next().await {
-        if let Ok(response) = chunk {
-            chunks += 1;
-            print!(".");
+        let response = chunk?;
+        chunks += 1;
+        print!(".");
 
-            if let Some(calls) = response.message.tool_calls {
-                tool_calls.extend(calls);
-            }
+        if let Some(calls) = response.message.tool_calls {
+            tool_calls.extend(calls);
+        }
 
-            if response.done {
-                break;
-            }
+        if response.done {
+            break;
         }
     }
 
@@ -130,14 +129,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut chunk_count = 0;
 
     while let Some(chunk) = stream.next().await {
-        if let Ok(response) = chunk {
-            if first_chunk_time.is_none() {
-                first_chunk_time = Some(start.elapsed());
-            }
-            chunk_count += 1;
-            if response.done {
-                break;
-            }
+        let response = chunk?;
+        if first_chunk_time.is_none() {
+            first_chunk_time = Some(start.elapsed());
+        }
+        chunk_count += 1;
+        if response.done {
+            break;
         }
     }
 

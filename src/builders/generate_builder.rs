@@ -4,7 +4,7 @@ use crate::{
     api::generate::GenerateApi,
     error::Result,
     models::{
-        common::{KeepAlive, Options, ResponseFormat},
+        common::{KeepAlive, Options, ResponseFormat, Think},
         generation::{GenerateRequest, GenerateResponse},
     },
     streaming::stream::GenerateStream,
@@ -34,6 +34,12 @@ impl GenerateBuilder {
     /// Set the prompt
     pub fn prompt<S: Into<String>>(mut self, prompt: S) -> Self {
         self.request.prompt = prompt.into();
+        self
+    }
+
+    /// Set the text after the insertion point, for models that fill in the middle
+    pub fn suffix<S: Into<String>>(mut self, suffix: S) -> Self {
+        self.request.suffix = Some(suffix.into());
         self
     }
 
@@ -94,7 +100,7 @@ impl GenerateBuilder {
         self
     }
 
-    /// Set response format
+    /// Set response format, such as JSON that matches a schema
     pub fn format(mut self, format: ResponseFormat) -> Self {
         self.request.format = Some(format);
         self
@@ -103,6 +109,14 @@ impl GenerateBuilder {
     /// Set raw mode
     pub fn raw(mut self, raw: bool) -> Self {
         self.request.raw = Some(raw);
+        self
+    }
+
+    /// Set whether and how much the model thinks before it answers
+    ///
+    /// Pass a boolean or a level that the model defines, such as "low" or "high".
+    pub fn think<T: Into<Think>>(mut self, think: T) -> Self {
+        self.request.think = Some(think.into());
         self
     }
 
@@ -115,6 +129,33 @@ impl GenerateBuilder {
     /// Add images for multimodal models
     pub fn images(mut self, images: Vec<String>) -> Self {
         self.request.images = Some(images);
+        self
+    }
+
+    /// Set whether to shorten a prompt that exceeds the context window instead of failing
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.request.truncate = Some(truncate);
+        self
+    }
+
+    /// Set whether to drop the oldest tokens when the context window fills up instead of stopping
+    pub fn shift(mut self, shift: bool) -> Self {
+        self.request.shift = Some(shift);
+        self
+    }
+
+    /// Return the log probability of each generated token
+    pub fn logprobs(mut self, logprobs: bool) -> Self {
+        self.request.logprobs = Some(logprobs);
+        self
+    }
+
+    /// Return this many of the most likely tokens per position, from 0 to 20
+    ///
+    /// The server ignores the number unless log probabilities are on, so this turns them on.
+    pub fn top_logprobs(mut self, top_logprobs: u32) -> Self {
+        self.request.logprobs = Some(true);
+        self.request.top_logprobs = Some(top_logprobs);
         self
     }
 
