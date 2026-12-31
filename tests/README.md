@@ -18,8 +18,8 @@ Tests" workflow runs `integration.rs` and `live_api.rs` against a real server.
 ## Running
 
 ```bash
-# The whole suite; see the note below for what reaches a server
-cargo test --locked --all-features
+# The whole suite without the live checks
+env -u TEST_MODEL cargo test --locked --all-features
 
 # One module or one file
 cargo test --lib error::tests
@@ -32,9 +32,9 @@ TEST_MODEL="your-installed-model" cargo test --test live_api -- --test-threads=1
 cargo test --test performance -- --nocapture
 ```
 
-The whole suite passes without a server as long as `TEST_MODEL` is unset. When a server answers on
-`http://localhost:11434`, `integration.rs` and `performance.rs` load and run its models. When
-`TEST_MODEL` is set, `live_api.rs` runs too, and fails if it can't reach its server.
+`env -u TEST_MODEL` keeps `live_api.rs` out of the first command when your shell sets that variable.
+The live checks fail if they can't reach their server. `integration.rs` and `performance.rs` skip
+without a server; when one answers on `http://localhost:11434`, they load and run its models.
 
 `make coverage-summary` prints line coverage, and `make coverage-html` writes a report to
 `target/llvm-cov/html/`. Both use `cargo-llvm-cov`, which `make dev-setup` installs.

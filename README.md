@@ -60,7 +60,7 @@ export OLLAMA_RUST_SDK_REV="replace-with-a-full-commit-sha"
 cargo add ollama_rust_sdk --git https://github.com/ThreatFlux/ollama_rust_sdk.git --rev "$OLLAMA_RUST_SDK_REV"
 ```
 
-To test unreleased `main`:
+To test unreleased `main`, replace the first command with:
 
 ```bash
 cargo add ollama_rust_sdk --git https://github.com/ThreatFlux/ollama_rust_sdk.git --branch main
@@ -222,7 +222,7 @@ Install the pinned tools with `make dev-setup`, and run `make ci-local` before p
 ```bash
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
+env -u TEST_MODEL cargo test --locked --all-features
 cargo doc --locked --all-features --no-deps
 python3 scripts/check_docs.py
 ```
