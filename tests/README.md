@@ -34,8 +34,9 @@ cargo test --test performance -- --nocapture
 ```
 
 `env -u TEST_MODEL` keeps `live_api.rs` out of the first command when your shell sets that variable.
-The live checks fail if they can't reach their server or the model can't generate text; `ollama show`
-lists `completion` among the capabilities of one that can. `integration.rs` and `performance.rs` skip
+The live checks fail if they can't reach their server or the model can't generate text;
+`ollama show your-completion-model` lists `completion` among the capabilities of one that can, and
+reads its server from `OLLAMA_HOST`. `integration.rs` and `performance.rs` skip
 without a server; when one answers on `http://localhost:11434`, they load and run its models.
 
 `make coverage-summary` prints line coverage, and `make coverage-html` writes a report to

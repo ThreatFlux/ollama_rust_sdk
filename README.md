@@ -41,8 +41,9 @@ every Ollama endpoint is available.
 
 - Rust **1.97.1** or newer (the minimum supported Rust version, or MSRV)
 - A running [Ollama server](https://docs.ollama.com/quickstart)
-- A completion model on that server; `ollama ls` lists the installed models and `ollama show` their
-  capabilities
+- A completion model on that server; `ollama ls` lists the installed models, and
+  `ollama show your-installed-model` lists the capabilities of one. Both read the server from
+  `OLLAMA_HOST`, not from the SDK's `OLLAMA_BASE_URL`, so set it when the server is remote
 - Tokio with its macros and multithreaded runtime enabled
 
 ### Install
