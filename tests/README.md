@@ -6,7 +6,7 @@ that use only the public API.
 | File | What it checks | Needs a server |
 | --- | --- | --- |
 | `stream_framing.rs`, `model_management.rs`, `generation_fields.rs`, `web_tools.rs`, `system_one.rs`, `openai_compat.rs`, `audio.rs`, `anthropic_compat.rs`, `timestamp_wire_contract.rs` | Requests and replies against payloads shaped as Ollama documents them, on a mock server | No |
-| `live_api.rs` | Blob upload, model creation and deletion, streams, keep-alive, schemas, log probabilities, model details and the compatible routes | Yes, and `TEST_MODEL` |
+| `live_api.rs` | Blob upload, model creation and deletion, streams, keep-alive, schemas, log probabilities, model details and the compatible routes | Yes, and `TEST_MODEL` set to an installed completion model |
 | `integration.rs` | Health, model listing, generation, performance metrics and embeddings | Skips without one |
 | `performance.rs` | Prints timings for generation, streaming, chat and embeddings; asserts no limits | Skips without one |
 
@@ -25,15 +25,17 @@ env -u TEST_MODEL cargo test --locked --all-features
 cargo test --lib error::tests
 cargo test --test openai_compat
 
-# The live checks, one at a time because they load and unload models
-TEST_MODEL="your-installed-model" cargo test --test live_api -- --test-threads=1
+# The live checks need an installed completion model; an embedding-only model can't run them.
+# One at a time, because they load and unload models.
+TEST_MODEL="your-completion-model" cargo test --test live_api -- --test-threads=1
 
 # Timings, with their output
 cargo test --test performance -- --nocapture
 ```
 
 `env -u TEST_MODEL` keeps `live_api.rs` out of the first command when your shell sets that variable.
-The live checks fail if they can't reach their server. `integration.rs` and `performance.rs` skip
+The live checks fail if they can't reach their server or the model can't generate text; `ollama show`
+lists `completion` among the capabilities of one that can. `integration.rs` and `performance.rs` skip
 without a server; when one answers on `http://localhost:11434`, they load and run its models.
 
 `make coverage-summary` prints line coverage, and `make coverage-html` writes a report to

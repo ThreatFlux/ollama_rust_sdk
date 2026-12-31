@@ -41,7 +41,8 @@ every Ollama endpoint is available.
 
 - Rust **1.97.1** or newer (the minimum supported Rust version, or MSRV)
 - A running [Ollama server](https://docs.ollama.com/quickstart)
-- A model available to that server; `ollama ls` shows locally installed models
+- A completion model on that server; `ollama ls` lists the installed models and `ollama show` their
+  capabilities
 - Tokio with its macros and multithreaded runtime enabled
 
 ### Install
@@ -68,7 +69,8 @@ cargo add ollama_rust_sdk --git https://github.com/ThreatFlux/ollama_rust_sdk.gi
 
 ### Generate text
 
-Choose a model already available to your server. The base URL can be omitted for a local server:
+Choose an installed model that has the `completion` capability; an embedding-only model can't generate
+text. The base URL can be omitted for a local server:
 
 ```bash
 export OLLAMA_MODEL="your-installed-model"
