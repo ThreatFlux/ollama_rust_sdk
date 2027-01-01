@@ -48,7 +48,7 @@ protected environment variable and keep them out of source control and logs.
 
 | Variable | Meaning | Default or behavior |
 | --- | --- | --- |
-| `OLLAMA_BASE_URL` | Server origin used for native API calls | `http://127.0.0.1:11434` |
+| `OLLAMA_BASE_URL` | Server origin used for API calls | `http://127.0.0.1:11434` |
 | `OLLAMA_TIMEOUT_SECS` | Whole-request timeout in seconds | `120`; invalid integers return `ConfigError` |
 | `OLLAMA_USER_AGENT` | HTTP User-Agent override | `ollama-rust-sdk/<crate-version>`; blank values are ignored |
 | `OLLAMA_API_HEADERS` | JSON object of additional HTTP headers | No additional headers |
@@ -62,7 +62,7 @@ export OLLAMA_API_HEADERS='{"Authorization":"Bearer replace-me","X-Tenant":"exam
 Header values that are not JSON strings are converted to their JSON representation. Prefer strings
 for predictable wire values.
 
-`OLLAMA_MODEL` is used by this repository's quickstart example; it is not read by the SDK itself.
+`OLLAMA_MODEL` is used by this repository's examples; it is not read by the SDK itself.
 
 `from_env()` does not read `OLLAMA_API_KEY`, so that a key set for Ollama's cloud never reaches
 another server. Connect to the cloud on purpose instead:
@@ -231,7 +231,7 @@ tracing spans or events. Instrument application call sites until native SDK inst
 
 ## Production checklist
 
-- Pin the SDK to a release tag or commit.
+- Commit `Cargo.lock`, and read the changelog before moving to another minor release.
 - Set an explicit, trusted base URL.
 - Use HTTPS and authentication for remote endpoints.
 - Choose timeouts per workload and add bounded caller-managed retries only where safe.
