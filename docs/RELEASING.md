@@ -6,6 +6,7 @@ Releases are driven by [Conventional Commits](https://www.conventionalcommits.or
 
 1. Analyzes commits since the last tag.
 2. Determines the version bump (patch / minor / major) from commit prefixes.
+   Below 1.0.0 a breaking change raises the minor version; only a manual `major` bump proposes 1.0.0.
 3. Opens or updates the `chore(release): vX.Y.Z` proposal as the `threatflux-automation` GitHub
    App. After code-owner approval, squash merge it with the commit subject
    `chore: release vX.Y.Z` so Docker builds the release from its tag once.

@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.3.0]
+### Changed
+
+- The release automation proposes the next minor version for a breaking change while the major
+  version is zero. It proposed 1.0.0.
+
+## [0.3.0] - 2027-01-01
 
 These changes extend public types, which can break code that builds or matches them. See
 [Migration](#migration-to-030).
