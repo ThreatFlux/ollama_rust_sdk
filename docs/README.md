@@ -6,9 +6,7 @@ matches your task.
 ## SDK users
 
 - [API coverage](api-coverage.md) maps public client methods to Ollama endpoints and records known
-  limitations.
-- [SDK feature audit](sdk-feature-audit.md) records how each verified gap was closed, how it was
-  tested, and what is still open.
+  limitations, and says how each route is tested.
 - [Configuration and reliability](configuration.md) covers endpoints, authentication headers,
   timeouts, retries, errors, streaming, TLS, and production use.
 - [Generated API documentation](https://threatflux.github.io/ollama_rust_sdk/) contains public Rust

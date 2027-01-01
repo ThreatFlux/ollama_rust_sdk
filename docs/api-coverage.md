@@ -1,7 +1,7 @@
 # API coverage
 
-Last audited on **2026-12-29** against stable Ollama v0.40.26. See the
-[feature audit](sdk-feature-audit.md) for how each gap was closed and tested.
+Last audited on **2026-12-29** against stable Ollama v0.40.26. See
+[How the routes are tested](#how-the-routes-are-tested) for what ran on a live server.
 
 This matrix records what the crate implements. It is deliberately not a completeness claim about
 the independently evolving [Ollama API](https://docs.ollama.com/api/introduction). A row marked
@@ -75,6 +75,7 @@ fields that Ollama documents, and their `extra` method sends any other.
   layer, but `OllamaClient` does not provide a convenience method for it.
 - `/api/experimental` routes, response compaction, account usage and balance, and debug rendering
   have no methods.
+- There is no parser that turns a Modelfile into a `CreateModelRequest`.
 - OpenAI embeddings are read as numbers only, not as base64.
 - Public request structs may not expose every field added by newer Ollama server versions. Open an
   issue with the endpoint, field, server version, and a minimal payload when a type is missing.
@@ -93,6 +94,19 @@ fields that Ollama documents, and their `extra` method sends any other.
 
 See [Configuration and reliability](configuration.md) for production guidance around these
 behaviors.
+
+## How the routes are tested
+
+Every route in the tables above has mock-server tests whose requests and replies are shaped as
+Ollama documents them.
+[`tests/live_api.rs`](../tests/live_api.rs) also runs in CI on an installed Ollama server with two
+small text models. It covers blob upload, model creation, listing, details and deletion, generation
+and chat with complete streams, JSON schemas, log probabilities, keep-alive, and the compatible chat,
+completion, model, response and message routes.
+
+Neither model thinks, hears, speaks or decides, and the tests publish nothing and hold no API key.
+Thinking, tool calls, audio, System One, push, and hosted web search and fetch are therefore tested
+only on documented payloads.
 
 ## Updating this matrix
 
