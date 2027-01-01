@@ -19,11 +19,14 @@ Releases are driven by [Conventional Commits](https://www.conventionalcommits.or
    CI as usual, but `docker.yml` skips its branch build: the tag run builds that commit.
 
 Routine releases require owner review and merge of the proposal.
-The automatic tag applies only to the merged release proposal commit. If `main` advances
-before it qualifies, open a replacement PR from current `main`. Put the version and lockfile
-bump in one commit whose only parent is that `main` commit. Title the PR
-`chore(release): vX.Y.Z` with the version in `Cargo.toml`. Account for the new changes when
-choosing the version, obtain fresh owner approval, and squash merge before `main` advances.
+The automatic tag applies only to the merged release proposal commit, also if `main` has
+advanced by the time CI and Security pass there. If one of them fails on that commit, the
+`auto-release.yml` run names the version and fails, or only warns if both also started for a
+newer commit. Rerun the failed check if the failure was temporary. Otherwise open a replacement
+PR from current `main`. Put the version and lockfile bump in one commit whose only parent is
+that `main` commit. Title the PR `chore(release): vX.Y.Z` with the version in `Cargo.toml`.
+Account for the new changes when choosing the version, obtain fresh owner approval, and squash
+merge before `main` advances.
 For manual tagging, follow the [Manual Release](#manual-release) steps.
 
 ## Manual Release
