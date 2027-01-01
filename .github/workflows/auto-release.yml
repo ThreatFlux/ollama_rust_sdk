@@ -40,7 +40,6 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.dry_run != true) ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.id == github.event.repository.id)
     runs-on: ubuntu-latest
@@ -70,7 +69,7 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
-    uses: ThreatFlux/github_actions/.github/workflows/reusable-auto-release.yml@d4d335dabff8c5ca0462792affc779eae4650f36 # v0.9.0
+    uses: ThreatFlux/github_actions/.github/workflows/reusable-auto-release.yml@68e807e963b9ad8d5b026173f4960621b01c15d2 # v0.9.1
     with:
       bump: ${{ github.event.inputs.version_bump || 'auto' }}
       # Below 1.0.0 a breaking change raises the minor version. Without this the
