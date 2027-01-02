@@ -8,7 +8,9 @@ Releases are driven by [Conventional Commits](https://www.conventionalcommits.or
 2. Determines the version bump (patch / minor / major) from commit prefixes.
    Below 1.0.0 a breaking change raises the minor version; only a manual `major` bump proposes 1.0.0.
 3. Opens or updates the `chore(release): vX.Y.Z` proposal as the `threatflux-automation` GitHub
-   App. After code-owner approval, squash merge it with the commit subject
+   App. It moves the `[Unreleased]` entries of `docs/CHANGELOG.md` into a dated section for the
+   version and gets a comment with `ollama-cli --version` before and after the bump.
+   After code-owner approval, squash merge it with the commit subject
    `chore: release vX.Y.Z` so Docker builds the release from its tag once.
 4. After CI and Security pass on the merged `main` commit, the App tags that commit. The tag
    triggers `release.yml`, which builds, packages, publishes, and creates the GitHub
@@ -68,8 +70,9 @@ The `v*` tag triggers `release.yml`:
 | GitHub Release | Checksums, SBOM and packaged assets attached |
 
 The release notes are the `## [X.Y.Z]` section of `docs/CHANGELOG.md` followed by GitHub's
-generated list of merged pull requests, so move the `[Unreleased]` entries under the new version
-before releasing. auto-release creates the Release first with notes that list only breaking,
+generated list of merged pull requests. The release proposal adds that section; for a manual
+release, move the `[Unreleased]` entries under the new version yourself.
+auto-release creates the Release first with notes that list only breaking,
 feat and fix commits; `release.yml` replaces that generated body (a bare `## Release vX.Y.Z`
 heading when there are none) and leaves any other notes alone.
 

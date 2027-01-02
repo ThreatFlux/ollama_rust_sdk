@@ -69,7 +69,7 @@ jobs:
       actions: write
       contents: write
       pull-requests: write
-    uses: ThreatFlux/github_actions/.github/workflows/reusable-auto-release.yml@68e807e963b9ad8d5b026173f4960621b01c15d2 # v0.9.1
+    uses: ThreatFlux/github_actions/.github/workflows/reusable-auto-release.yml@354d17193cd5c03f77f194aa0e4b059f0031f4c8 # v0.10.0
     with:
       bump: ${{ github.event.inputs.version_bump || 'auto' }}
       # Below 1.0.0 a breaking change raises the minor version. Without this the
@@ -78,6 +78,10 @@ jobs:
       # Only workflow_dispatch can request a dry run; workflow_run releases are real.
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
       create-pr: true
+      changelog-file: docs/CHANGELOG.md
+      release-pictures: |
+        ollama-cli --version
+      release-pictures-build: --bin ollama-cli
       required-workflows: ci.yml,security.yml
       # The threatflux-automation GitHub App cuts the release, so its tag push
       # is an ordinary push that starts release.yml (v*.*.*) and docker.yml (v*)
