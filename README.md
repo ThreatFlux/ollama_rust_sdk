@@ -149,6 +149,7 @@ for new code.
 | Read a reply into a type | [`structured_output.rs`](examples/structured_output.rs) | `cargo run --example structured_output` |
 | Show what a model thinks | [`thinking.rs`](examples/thinking.rs) | `cargo run --example thinking` |
 | Complete a tool-calling loop | [`tool_calling.rs`](examples/tool_calling.rs) | `cargo run --example tool_calling` |
+| Stream a tool-calling loop | [`streaming_tools_advanced.rs`](examples/streaming_tools_advanced.rs) | `cargo run --example streaming_tools_advanced` |
 | Run tools concurrently | [`parallel_tools.rs`](examples/parallel_tools.rs) | `cargo run --example parallel_tools` |
 | Create and delete a model | [`create_model.rs`](examples/create_model.rs) | `cargo run --example create_model` |
 | Search the web | [`web_search.rs`](examples/web_search.rs) | `cargo run --example web_search` |
