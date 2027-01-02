@@ -374,10 +374,10 @@ jobs:
           fi
 
           # auto-release creates the Release before this runs, with notes that
-          # list only breaking, feat and fix commits: just the heading when the
-          # release has none of those. Replace that generated body (or an empty
-          # one); keep anything else, so a re-run never overwrites notes a
-          # maintainer or an earlier run wrote.
+          # list the breaking, feat and fix commits, or the others under
+          # Maintenance when there are none of those. Replace that generated body
+          # (or an empty one, or just the heading); keep anything else, so a
+          # re-run never overwrites notes a maintainer or an earlier run wrote.
           generated_by_auto_release() {
             local lines rest
             lines="$(printf '%s\n' "$1" | tr -d '\r' | sed '/^[[:space:]]*$/d')"
@@ -386,7 +386,7 @@ jobs:
             rest="$(tail -n +2 <<< "${lines}")"
             [[ -z "${rest}" ]] && return 0
             ! grep -Evq \
-              '^(### (Breaking Changes|Features|Bug Fixes)|- .+ \([0-9a-f]{7,40}\)|_Note: the commit list was truncated; some changes may be missing\._)$' \
+              '^(### (Breaking Changes|Features|Bug Fixes|Maintenance)|- .+ \([0-9a-f]{7,40}\)|_Note: the commit list was truncated; some changes may be missing\._)$' \
               <<< "${rest}"
           }
 
