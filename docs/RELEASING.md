@@ -8,7 +8,9 @@ Releases are driven by [Conventional Commits](https://www.conventionalcommits.or
 2. Determines the version bump (patch / minor / major) from commit prefixes.
    Below 1.0.0 a breaking change raises the minor version; only a manual `major` bump proposes 1.0.0.
 3. Opens or updates the `chore(release): vX.Y.Z` proposal as the `threatflux-automation` GitHub
-   App. After code-owner approval, squash merge it with the commit subject
+   App. It moves the `[Unreleased]` entries of `docs/CHANGELOG.md` into a dated section for the
+   version and gets a comment with `ollama-cli --version` before and after the bump.
+   After code-owner approval, squash merge it with the commit subject
    `chore: release vX.Y.Z` so Docker builds the release from its tag once.
 4. After CI and Security pass on the merged `main` commit, the App tags that commit. The tag
    triggers `release.yml`, which builds, packages, publishes, and creates the GitHub
@@ -25,8 +27,11 @@ advanced by the time CI and Security pass there. If one of them fails on that co
 newer commit. Rerun the failed check if the failure was temporary. Otherwise open a replacement
 PR from current `main`. Put the version and lockfile bump in one commit whose only parent is
 that `main` commit. Title the PR `chore(release): vX.Y.Z` with the version in `Cargo.toml`.
-Account for the new changes when choosing the version, obtain fresh owner approval, and squash
-merge before `main` advances.
+Account for the new changes when choosing the version. If it differs from the untagged one,
+update `docs/CHANGELOG.md` in that commit too: the heading of the section, its link at the end
+of the file (from the last tag to the new version), and the `[Unreleased]` link, which then
+compares from the new version. Obtain fresh owner approval, and squash merge before `main`
+advances.
 For manual tagging, follow the [Manual Release](#manual-release) steps.
 
 ## Manual Release
@@ -68,10 +73,12 @@ The `v*` tag triggers `release.yml`:
 | GitHub Release | Checksums, SBOM and packaged assets attached |
 
 The release notes are the `## [X.Y.Z]` section of `docs/CHANGELOG.md` followed by GitHub's
-generated list of merged pull requests, so move the `[Unreleased]` entries under the new version
-before releasing. auto-release creates the Release first with notes that list only breaking,
-feat and fix commits; `release.yml` replaces that generated body (a bare `## Release vX.Y.Z`
-heading when there are none) and leaves any other notes alone.
+generated list of merged pull requests. The release proposal adds that section; for a manual
+release, move the `[Unreleased]` entries under the new version yourself.
+auto-release creates the Release first with notes that list the breaking, feat and fix
+commits, or the other commits under `Maintenance` when there are none of those. `release.yml`
+replaces that generated body, also when it is only a `## Release vX.Y.Z` heading, and leaves
+any other notes alone.
 
 ### Required Permissions
 
