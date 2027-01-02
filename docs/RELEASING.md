@@ -27,8 +27,9 @@ advanced by the time CI and Security pass there. If one of them fails on that co
 newer commit. Rerun the failed check if the failure was temporary. Otherwise open a replacement
 PR from current `main`. Put the version and lockfile bump in one commit whose only parent is
 that `main` commit. Title the PR `chore(release): vX.Y.Z` with the version in `Cargo.toml`.
-Account for the new changes when choosing the version, obtain fresh owner approval, and squash
-merge before `main` advances.
+Account for the new changes when choosing the version, and change its section in
+`docs/CHANGELOG.md` to match. Obtain fresh owner approval, and squash merge before `main`
+advances.
 For manual tagging, follow the [Manual Release](#manual-release) steps.
 
 ## Manual Release
